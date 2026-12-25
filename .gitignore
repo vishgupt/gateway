@@ -150,3 +150,6 @@ src/handlers/tests/.creds.json
 
 # Git worktrees
 .worktrees/
+
+# Generated UI nginx config
+docker/ui/nginx.conf.generated

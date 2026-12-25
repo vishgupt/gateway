@@ -29,9 +29,10 @@ COPY --from=build /app/build /app/build
 COPY --from=build /app/node_modules /app/node_modules
 COPY --from=build /app/package.json /app/package.json
 COPY --from=build /app/patches /app/patches
+COPY --from=build /app/docker /app/docker
 
 ENV PORT=8787
 EXPOSE 8787
 
-ENTRYPOINT ["node", "build/start-server.js"]
-CMD ["--headless"]
+ENTRYPOINT ["node", "docker/entrypoints/data-plane.mjs"]
+CMD []

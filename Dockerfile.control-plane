@@ -24,8 +24,9 @@ WORKDIR /app
 COPY --from=build /app/node_modules /app/node_modules
 COPY --from=build /app/package.json /app/package.json
 COPY --from=build /app/control-plane /app/control-plane
+COPY --from=build /app/docker /app/docker
 
 ENV NODE_ENV=production
 
-ENTRYPOINT ["node_modules/.bin/tsx"]
+ENTRYPOINT ["node", "docker/entrypoints/control-plane.mjs"]
 CMD ["control-plane/packages/admin-api/src/index.ts"]

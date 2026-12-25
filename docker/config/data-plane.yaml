@@ -1,0 +1,13 @@
+# Data plane configuration (Docker)
+service: data-plane
+host: 0.0.0.0
+port: 8787
+controlPlane:
+  configServiceHost: config-service
+  configServicePort: 8791
+  configServiceUrl: http://config-service:8791
+  configSyncPollMs: 45000
+redis:
+  host: redis
+  port: 6379
+  url: redis://redis:6379

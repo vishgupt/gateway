@@ -1,5 +1,8 @@
 # Full stack: UI + control plane (Admin API, Config Service, publish worker) + data plane.
-# Usage:
+# Service-to-service addresses live in docker/config/{ui,control-plane,data-plane}.yaml.
+# Regenerate docker.env (host binds/ports) from those YAML files after editing them:
+#   node docker/scripts/render-env.mjs
+# Start:
 #   docker compose --env-file docker.env -f docker-compose.control-plane.yml up -d --build
 
 services:
@@ -30,9 +33,6 @@ services:
       context: .
       dockerfile: Dockerfile.control-plane
     command: ['control-plane/packages/schema/src/db/migrate-cli.ts']
-    environment:
-      DATABASE_URL: postgres://postgres:postgres@postgres:5432/gateway
-      MIGRATIONS_DIR: /app/control-plane/migrations
     depends_on:
       postgres:
         condition: service_healthy
@@ -44,9 +44,6 @@ services:
       dockerfile: Dockerfile.control-plane
     command: ['control-plane/packages/admin-api/src/index.ts']
     environment:
-      PORT: ${CONTROL_PLANE_PORT}
-      DATABASE_URL: postgres://postgres:postgres@postgres:5432/gateway
-      REDIS_URL: redis://redis:6379
       ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET:-dev-admin-jwt-secret}
       ADMIN_CONSOLE_PASSWORD: ${ADMIN_CONSOLE_PASSWORD:-admin}
       ADMIN_SESSION_TTL_SECONDS: ${ADMIN_SESSION_TTL_SECONDS:-43200}
@@ -69,9 +66,6 @@ services:
       dockerfile: Dockerfile.control-plane
     command: ['control-plane/packages/config-service/src/index.ts']
     environment:
-      PORT: ${CONFIG_SERVICE_PORT}
-      DATABASE_URL: postgres://postgres:postgres@postgres:5432/gateway
-      REDIS_URL: redis://redis:6379
       CONFIG_SERVICE_TOKEN: ${CONFIG_SERVICE_TOKEN:-dev-config-service-token}
       CONTROL_PLANE_ENCRYPTION_KEY: ${CONTROL_PLANE_ENCRYPTION_KEY:-dev-encryption-key}
     expose:
@@ -88,10 +82,6 @@ services:
       context: .
       dockerfile: Dockerfile.control-plane
     command: ['control-plane/packages/admin-api/src/worker.ts']
-    environment:
-      DATABASE_URL: postgres://postgres:postgres@postgres:5432/gateway
-      REDIS_URL: redis://redis:6379
-      PUBLISH_POLL_MS: ${PUBLISH_POLL_MS:-1000}
     depends_on:
       control-plane-migrate:
         condition: service_completed_successfully
@@ -103,10 +93,6 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.ui
-    environment:
-      UI_PORT: ${UI_PORT}
-      ADMIN_API_SERVICE_HOST: ${ADMIN_API_SERVICE_HOST:-admin-api}
-      ADMIN_API_SERVICE_PORT: ${CONTROL_PLANE_PORT}
     ports:
       - '${UI_HOST}:${UI_PORT}:${UI_PORT}'
     depends_on:
@@ -117,12 +103,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.dataplane
-    command: ['--headless', '--port=${DATA_PLANE_PORT}']
     environment:
-      CONFIG_SERVICE_URL: http://${CONFIG_SERVICE_SERVICE_HOST:-config-service}:${CONFIG_SERVICE_PORT}
       CONFIG_SERVICE_TOKEN: ${CONFIG_SERVICE_TOKEN:-dev-config-service-token}
-      CONFIG_SYNC_POLL_MS: ${CONFIG_SYNC_POLL_MS:-45000}
-      REDIS_CONNECTION_STRING: redis://redis:6379
     ports:
       - '${DATA_PLANE_HOST}:${DATA_PLANE_PORT}:${DATA_PLANE_PORT}'
     depends_on:

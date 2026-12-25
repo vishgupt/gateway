@@ -1,0 +1,23 @@
+# Control plane configuration (Docker)
+service: control-plane
+adminApi:
+  host: 0.0.0.0
+  port: 8790
+configService:
+  host: 0.0.0.0
+  port: 8791
+publishWorker:
+  pollIntervalMs: 1000
+dataPlane:
+  host: data-plane
+  port: 8787
+  url: http://data-plane:8787
+postgres:
+  host: postgres
+  port: 5432
+  database: gateway
+  url: postgres://postgres:postgres@postgres:5432/gateway
+redis:
+  host: redis
+  port: 6379
+  url: redis://redis:6379
