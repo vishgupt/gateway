@@ -1,4 +1,11 @@
-import { ConfigArtifact, EnforcementsArtifact, KeyArtifact } from './artifacts';
+import {
+  CompiledPolicies,
+  CompiledPolicyRule,
+  ConfigArtifact,
+  EnforcementsArtifact,
+  KeyArtifact,
+  PriceArtifact,
+} from './artifacts';
 import { convertKeysToCamelCase, CONFIG_KEYS_TO_PRESERVE } from './config';
 import { resolveProviderSlugs, type ProviderLookup } from './envelope';
 
@@ -45,7 +52,7 @@ export function compileKeyArtifact(input: {
   scopes?: string[];
   defaultConfigId?: string | null;
   expiresAt?: string | null;
-  policies?: { rateLimits: any[]; usageLimits: any[] };
+  policies?: CompiledPolicies;
 }): KeyArtifact {
   return {
     schemaVersion: 1,
@@ -56,7 +63,7 @@ export function compileKeyArtifact(input: {
     scopes: input.scopes ?? [],
     defaultConfigId: input.defaultConfigId ?? null,
     expiresAt: input.expiresAt ?? null,
-    policies: input.policies ?? { rateLimits: [], usageLimits: [] },
+    policies: input.policies ?? { rules: [] },
   };
 }
 
@@ -64,11 +71,56 @@ export function compileEnforcementsArtifact(input: {
   workspaceId: string;
   artifactVersion: number;
   enforcements?: Record<string, any>;
+  policies?: CompiledPolicies;
 }): EnforcementsArtifact {
   return {
     schemaVersion: 1,
     workspaceId: input.workspaceId,
     artifactVersion: input.artifactVersion,
     enforcements: input.enforcements ?? {},
+    policies: input.policies ?? { rules: [] },
+  };
+}
+
+export function compilePriceArtifact(input: {
+  workspaceId: string;
+  artifactVersion: number;
+  prices: Array<{
+    provider: string;
+    model: string;
+    input_cost_per_million: number | string;
+    output_cost_per_million: number | string;
+  }>;
+}): PriceArtifact {
+  return {
+    schemaVersion: 1,
+    workspaceId: input.workspaceId,
+    artifactVersion: input.artifactVersion,
+    prices: input.prices.map((p) => ({
+      provider: p.provider,
+      model: p.model,
+      inputCostPerMillion: Number(p.input_cost_per_million),
+      outputCostPerMillion: Number(p.output_cost_per_million),
+    })),
+  };
+}
+
+export function toCompiledPolicyRule(
+  row: {
+    id: string;
+    policy_id: string;
+    metric: string;
+    window: string;
+    limit_amount: number | string;
+  },
+  scope: 'key' | 'workspace'
+): CompiledPolicyRule {
+  return {
+    ruleId: row.id,
+    policyId: row.policy_id,
+    scope,
+    metric: row.metric as CompiledPolicyRule['metric'],
+    window: row.window as CompiledPolicyRule['window'],
+    limit: Number(row.limit_amount),
   };
 }

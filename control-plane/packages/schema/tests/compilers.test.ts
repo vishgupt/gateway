@@ -2,6 +2,7 @@ import {
   compileConfigArtifact,
   compileKeyArtifact,
   compileEnforcementsArtifact,
+  compilePriceArtifact,
   collectProviderSlugs,
 } from '../src/compilers';
 
@@ -53,7 +54,7 @@ describe('compilers', () => {
       keyId: 'k1',
       artifactVersion: 2,
       defaultConfigId: 'cfg-1',
-      policies: { rateLimits: [], usageLimits: [] },
+      policies: { rules: [] },
     });
     const enf = compileEnforcementsArtifact({
       workspaceId: 'ws-1',
@@ -61,5 +62,54 @@ describe('compilers', () => {
       enforcements: { cacheTtlMs: 5000 },
     });
     expect(enf.enforcements).toEqual({ cacheTtlMs: 5000 });
+    expect(enf.policies).toEqual({ rules: [] });
+  });
+
+  it('embeds compiled policy rules', () => {
+    const rule = {
+      ruleId: 'r1',
+      policyId: 'p1',
+      scope: 'key' as const,
+      metric: 'requests' as const,
+      window: 'minute' as const,
+      limit: 5,
+    };
+    const key = compileKeyArtifact({
+      workspaceId: 'ws-1',
+      keyId: 'k1',
+      artifactVersion: 1,
+      status: 'active',
+      policies: { rules: [rule] },
+    });
+    expect(key.policies.rules).toEqual([rule]);
+    const enf = compileEnforcementsArtifact({
+      workspaceId: 'ws-1',
+      artifactVersion: 1,
+      policies: { rules: [rule] },
+    });
+    expect(enf.policies.rules).toEqual([rule]);
+  });
+
+  it('compiles price artifact with numeric costs', () => {
+    const pa = compilePriceArtifact({
+      workspaceId: 'ws-1',
+      artifactVersion: 3,
+      prices: [
+        {
+          provider: 'openai',
+          model: 'gpt-4o',
+          input_cost_per_million: '2.5',
+          output_cost_per_million: 10,
+        },
+      ],
+    });
+    expect(pa.prices).toEqual([
+      {
+        provider: 'openai',
+        model: 'gpt-4o',
+        inputCostPerMillion: 2.5,
+        outputCostPerMillion: 10,
+      },
+    ]);
   });
 });
