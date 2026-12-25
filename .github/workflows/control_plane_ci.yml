@@ -54,6 +54,12 @@ jobs:
       - name: Check formatting
         run: npm run format:check
 
+      - name: UI tests
+        run: npm run test -w @gateway/ui
+
+      - name: Build UI
+        run: npm run build -w @gateway/ui
+
       - name: Control plane tests
         run: npx jest "control-plane/packages" --runInBand
 
