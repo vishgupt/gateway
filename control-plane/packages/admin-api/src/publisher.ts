@@ -4,9 +4,11 @@ import {
   compileConfigArtifact,
   compileEnforcementsArtifact,
   compileKeyArtifact,
+  compilePriceArtifact,
   collectProviderSlugs,
   decryptJson,
 } from '@gateway/control-schema';
+import { loadEffectivePolicyRules } from './repositories/policies';
 
 export interface PublisherDeps {
   pool: {
@@ -80,6 +82,7 @@ export async function publishWorkspace(
       enforcements: null,
       prices: null,
     };
+    if ((manifest as any).prices === undefined) manifest.prices = null;
     manifest.workspaceId = workspaceId;
     manifest.release = release;
 
@@ -112,6 +115,57 @@ export async function publishWorkspace(
         await compileAndStoreConfig(cfg);
         compiledConfigIds.add(cfg.id);
       }
+    };
+
+    const { workspaceRules, keyRules } = await loadEffectivePolicyRules(
+      client,
+      workspaceId
+    );
+    const compiledKeyIds = new Set<string>();
+
+    const compileAndStoreKey = async (keyRow: any) => {
+      const rules = [...(keyRules[keyRow.id] ?? []), ...workspaceRules];
+      const artifact = compileKeyArtifact({
+        workspaceId,
+        keyId: keyRow.id,
+        artifactVersion: release,
+        status: keyRow.status === 'active' ? 'active' : 'revoked',
+        scopes: keyRow.scopes ?? [],
+        defaultConfigId: keyRow.default_config_id,
+        expiresAt: keyRow.expires_at
+          ? new Date(keyRow.expires_at).toISOString()
+          : null,
+        policies: { rules },
+      });
+      await deps.store.putArtifact('key', keyRow.id, release, artifact);
+      manifest.keys[keyRow.id] = release;
+      compiledKeyIds.add(keyRow.id);
+    };
+
+    const recompileAllKeys = async () => {
+      const keysRes = await client.query(
+        'SELECT * FROM api_keys WHERE workspace_id = $1',
+        [workspaceId]
+      );
+      for (const keyRow of keysRes.rows) {
+        if (compiledKeyIds.has(keyRow.id)) continue;
+        await compileAndStoreKey(keyRow);
+      }
+    };
+
+    const compileAndStoreEnforcements = async () => {
+      const eRes = await client.query(
+        'SELECT enforcements FROM workspaces WHERE id = $1',
+        [workspaceId]
+      );
+      const artifact = compileEnforcementsArtifact({
+        workspaceId,
+        artifactVersion: release,
+        enforcements: eRes.rows[0]?.enforcements ?? {},
+        policies: { rules: workspaceRules },
+      });
+      await deps.store.putArtifact('enf', workspaceId, release, artifact);
+      manifest.enforcements = release;
     };
 
     for (const job of jobsRes.rows) {
@@ -150,32 +204,42 @@ export async function publishWorkspace(
         if (!keyRow) {
           delete manifest.keys[job.entity_id];
         } else {
-          const artifact = compileKeyArtifact({
-            workspaceId,
-            keyId: keyRow.id,
-            artifactVersion: release,
-            status: keyRow.status === 'active' ? 'active' : 'revoked',
-            scopes: keyRow.scopes ?? [],
-            defaultConfigId: keyRow.default_config_id,
-            expiresAt: keyRow.expires_at
-              ? new Date(keyRow.expires_at).toISOString()
-              : null,
-          });
-          await deps.store.putArtifact('key', keyRow.id, release, artifact);
-          manifest.keys[keyRow.id] = release;
+          await compileAndStoreKey(keyRow);
         }
-      } else if (job.entity_type === 'enforcement') {
-        const eRes = await client.query(
-          'SELECT enforcements FROM workspaces WHERE id = $1',
+      } else if (job.entity_type === 'policy') {
+        const bRes = await client.query(
+          `SELECT b.entity_type, b.entity_id
+           FROM policy_bindings b
+           JOIN policies p ON p.id = b.policy_id
+           WHERE b.policy_id = $1 AND p.workspace_id = $2`,
+          [job.entity_id, workspaceId]
+        );
+        for (const b of bRes.rows) {
+          if (b.entity_type === 'api_key') {
+            const kRes = await client.query(
+              'SELECT * FROM api_keys WHERE id = $1 AND workspace_id = $2',
+              [b.entity_id, workspaceId]
+            );
+            if (kRes.rows[0]) await compileAndStoreKey(kRes.rows[0]);
+          } else if (b.entity_type === 'workspace') {
+            await compileAndStoreEnforcements();
+            await recompileAllKeys();
+          }
+        }
+      } else if (job.entity_type === 'price') {
+        const pRes = await client.query(
+          'SELECT provider, model, input_cost_per_million, output_cost_per_million FROM model_prices WHERE workspace_id = $1',
           [workspaceId]
         );
-        const artifact = compileEnforcementsArtifact({
+        const artifact = compilePriceArtifact({
           workspaceId,
           artifactVersion: release,
-          enforcements: eRes.rows[0]?.enforcements ?? {},
+          prices: pRes.rows,
         });
-        await deps.store.putArtifact('enf', workspaceId, release, artifact);
-        manifest.enforcements = release;
+        await deps.store.putArtifact('price', workspaceId, release, artifact);
+        manifest.prices = release;
+      } else if (job.entity_type === 'enforcement') {
+        await compileAndStoreEnforcements();
       }
     }
 
