@@ -5,6 +5,17 @@ export function createWorkspaceRepo(pool: {
   connect?: (...a: any[]) => Promise<any>;
 }) {
   return {
+    async getEnforcements(
+      workspaceId: string
+    ): Promise<Record<string, any> | null> {
+      const res = await pool.query(
+        'SELECT enforcements FROM workspaces WHERE id = $1',
+        [workspaceId]
+      );
+      if (!res.rows[0]) return null;
+      return res.rows[0].enforcements ?? {};
+    },
+
     async setEnforcements(
       workspaceId: string,
       enforcements: Record<string, any>

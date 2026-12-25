@@ -37,6 +37,21 @@ describe('policy schemas', () => {
     ).toBe(false);
   });
 
+  it('validates enforcements', () => {
+    const { enforcementsSchema } = require('../src/enforcements');
+    expect(
+      enforcementsSchema.safeParse({
+        gateway_lockout: true,
+        request_timeout_ms: 5000,
+        cache_ttl_ms: 1000,
+        debug_log: false,
+      }).success
+    ).toBe(true);
+    expect(
+      enforcementsSchema.safeParse({ request_timeout_ms: -1 }).success
+    ).toBe(false);
+  });
+
   it('validates bindings and prices', () => {
     expect(
       policyBindingSchema.safeParse({

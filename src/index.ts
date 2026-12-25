@@ -20,6 +20,7 @@ import {
   policyEnforcer,
   setDefaultPolicyStateStore,
 } from './middlewares/policyEnforcer';
+import { enforcementGuard } from './middlewares/enforcement';
 
 // Handlers
 import { proxyHandler } from './handlers/proxyHandler';
@@ -137,6 +138,7 @@ app.get('/v1/models', modelsHandler);
 app.use('*', hooks);
 
 app.use('/v1/*', configResolver);
+app.use('/v1/*', enforcementGuard);
 app.use('/v1/*', policyEnforcer);
 
 if (conf.cache === true) {

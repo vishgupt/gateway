@@ -141,17 +141,22 @@ export function createConfigResolver(options: ResolverOptions = {}) {
         return c.json({ status: 'failure', error: 'artifact_not_found' }, 503);
       }
 
-      let rules: any[] = [];
-      if (keyArtifact?.policies?.rules) {
-        rules = keyArtifact.policies.rules;
-      } else if (
+      let enfArtifact: any = null;
+      if (
         snapshot.manifest.enforcements !== null &&
         snapshot.manifest.enforcements !== undefined
       ) {
-        const enf = await store.get(
+        enfArtifact = await store.get(
           artifactKey('enf', workspaceId, snapshot.manifest.enforcements)
         );
-        rules = enf?.policies?.rules ?? [];
+      }
+      const enforcements = enfArtifact?.enforcements ?? {};
+
+      let rules: any[] = [];
+      if (keyArtifact?.policies?.rules) {
+        rules = keyArtifact.policies.rules;
+      } else {
+        rules = enfArtifact?.policies?.rules ?? [];
       }
 
       let prices: any[] = [];
@@ -171,6 +176,8 @@ export function createConfigResolver(options: ResolverOptions = {}) {
         rules,
         prices,
       });
+      c.set('enforcements', enforcements);
+      c.set('debugLog', Boolean(enforcements.debug_log));
 
       c.set('resolvedConfig', configArtifact.config);
       c.set('configEnvelope', configArtifact);

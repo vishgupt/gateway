@@ -26,6 +26,8 @@ function makeApp(pollIntervalMs = 60000) {
     c.json({
       resolved: (c as any).get('resolvedConfig') ?? null,
       policy: (c as any).get('policyContext') ?? null,
+      enforcements: (c as any).get('enforcements') ?? null,
+      debugLog: (c as any).get('debugLog') ?? null,
     })
   );
   return app;
@@ -131,6 +133,12 @@ describe('configResolver (version-based)', () => {
         artifacts: {
           config: { configId: 'cfg-3', config: { provider: 'openai' } },
           enforcements: {
+            enforcements: {
+              gateway_lockout: true,
+              request_timeout_ms: 5000,
+              cache_ttl_ms: 1000,
+              debug_log: true,
+            },
             policies: {
               rules: [
                 {
@@ -155,6 +163,10 @@ describe('configResolver (version-based)', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as any;
     expect(body.policy.rules[0].scope).toBe('workspace');
+    expect(body.enforcements.gateway_lockout).toBe(true);
+    expect(body.enforcements.request_timeout_ms).toBe(5000);
+    expect(body.enforcements.cache_ttl_ms).toBe(1000);
+    expect(body.debugLog).toBe(true);
   });
 
   it('rejects revoked key after release refresh', async () => {

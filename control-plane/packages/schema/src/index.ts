@@ -1,6 +1,7 @@
 export * from './config';
 export * from './schemas';
 export * from './policies';
+export * from './enforcements';
 export * from './crypto';
 export * from './envelope';
 export * from './artifacts';

@@ -134,11 +134,16 @@ export class RequestContext {
 
   get requestTimeout(): number | null {
     const headerKey = HEADER_KEYS.REQUEST_TIMEOUT;
-    return (
+    const base =
       Number(this.requestHeaders[headerKey]) ||
       this.providerOption.requestTimeout ||
-      null
-    );
+      null;
+    const cap = (this.honoContext.get('enforcements' as any) as any)
+      ?.request_timeout_ms;
+    if (typeof cap === 'number' && cap > 0) {
+      return base ? Math.min(base, cap) : cap;
+    }
+    return base;
   }
 
   get provider(): string {
@@ -161,20 +166,30 @@ export class RequestContext {
 
   get cacheConfig(): CacheSettings & { cacheStatus: string } {
     const cacheConfig = this.providerOption?.cache;
+    const cacheCap = (this.honoContext.get('enforcements' as any) as any)
+      ?.cache_ttl_ms;
+    const capMaxAge = (maxAge?: number): number | undefined => {
+      if (typeof cacheCap === 'number' && cacheCap > 0) {
+        return maxAge !== undefined ? Math.min(maxAge, cacheCap) : cacheCap;
+      }
+      return maxAge;
+    };
     let cacheStatus = 'DISABLED';
     if (typeof cacheConfig === 'object' && cacheConfig?.mode) {
       cacheStatus = cacheConfig.mode === 'DISABLED' ? 'DISABLED' : 'MISS';
       return {
         mode: cacheConfig.mode,
-        maxAge: cacheConfig.maxAge
-          ? parseInt(cacheConfig.maxAge.toString())
-          : undefined,
+        maxAge: capMaxAge(
+          cacheConfig.maxAge
+            ? parseInt(cacheConfig.maxAge.toString())
+            : undefined
+        ),
         cacheStatus,
       };
     } else if (typeof cacheConfig === 'string') {
       return {
         mode: cacheConfig,
-        maxAge: undefined,
+        maxAge: capMaxAge(undefined),
         cacheStatus: cacheConfig === 'DISABLED' ? 'DISABLED' : 'MISS',
       };
     }

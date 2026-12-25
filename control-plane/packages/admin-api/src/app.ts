@@ -10,6 +10,8 @@ import { createPolicyRepo } from './repositories/policies';
 import { policyRoutes } from './routes/policies';
 import { createModelPriceRepo } from './repositories/modelPrices';
 import { modelPriceRoutes } from './routes/modelPrices';
+import { createWorkspaceRepo } from './repositories/workspaces';
+import { enforcementRoutes } from './routes/enforcements';
 
 export interface AdminAppDeps {
   pool: {
@@ -35,6 +37,10 @@ export function createAdminApp(deps: AdminAppDeps): Hono<AdminEnv> {
   app.route(
     '/v1/admin/model-prices',
     modelPriceRoutes(createModelPriceRepo(deps.pool))
+  );
+  app.route(
+    '/v1/admin/enforcements',
+    enforcementRoutes(createWorkspaceRepo(deps.pool))
   );
 
   return app;

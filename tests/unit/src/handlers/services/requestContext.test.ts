@@ -804,4 +804,42 @@ describe('RequestContext', () => {
       ]);
     });
   });
+
+  describe('enforcement caps', () => {
+    it('caps requestTimeout to workspace enforcement cap', () => {
+      (mockContext.get as jest.Mock).mockImplementation((key: string) =>
+        key === 'enforcements' ? { request_timeout_ms: 5000 } : undefined
+      );
+      expect(requestContext.requestTimeout).toBe(5000);
+
+      const noBaseContext = new RequestContext(
+        mockContext,
+        { ...mockProviderOption, requestTimeout: undefined },
+        'chatComplete' as endpointStrings,
+        {},
+        mockRequestBody,
+        'POST',
+        0
+      );
+      expect(noBaseContext.requestTimeout).toBe(5000);
+    });
+
+    it('caps cache maxAge to workspace enforcement cap', () => {
+      (mockContext.get as jest.Mock).mockImplementation((key: string) =>
+        key === 'enforcements' ? { cache_ttl_ms: 1000 } : undefined
+      );
+      expect(requestContext.cacheConfig.maxAge).toBe(1000);
+
+      const noMaxAgeContext = new RequestContext(
+        mockContext,
+        { ...mockProviderOption, cache: { mode: 'simple' } },
+        'chatComplete' as endpointStrings,
+        {},
+        mockRequestBody,
+        'POST',
+        0
+      );
+      expect(noMaxAgeContext.cacheConfig.maxAge).toBe(1000);
+    });
+  });
 });
