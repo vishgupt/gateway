@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './lib/auth';
 import { Layout } from './components/Layout';
@@ -12,26 +11,20 @@ import { ModelPricesPage } from './pages/ModelPricesPage';
 import { EnforcementsPage } from './pages/EnforcementsPage';
 import { RollbackPage } from './pages/RollbackPage';
 
-function Protected({ children }: { children: ReactNode }) {
-  const { token, loading } = useAuth();
+function ProtectedLayout() {
+  const { token, loading, auth } = useAuth();
   if (loading) {
     return <div className="p-8 text-sm text-gray-500">Loading…</div>;
   }
   if (!token) return <Navigate to="/login" replace />;
-  return <>{children}</>;
+  return <Layout key={auth?.workspaceId ?? 'none'} />;
 }
 
 export function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
-      <Route
-        element={
-          <Protected>
-            <Layout />
-          </Protected>
-        }
-      >
+      <Route element={<ProtectedLayout />}>
         <Route path="/overview" element={<OverviewPage />} />
         <Route path="/providers" element={<ProvidersPage />} />
         <Route path="/configs" element={<ConfigsPage />} />
