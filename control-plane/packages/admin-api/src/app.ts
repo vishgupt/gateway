@@ -15,6 +15,7 @@ import { enforcementRoutes } from './routes/enforcements';
 import { rollbackRoutes } from './routes/rollback';
 import { ArtifactStore } from '@gateway/control-schema';
 import { loginHandler } from './routes/auth';
+import { releaseRoutes } from './routes/releases';
 
 export interface AdminAppDeps {
   pool: {
@@ -49,6 +50,7 @@ export function createAdminApp(deps: AdminAppDeps): Hono<AdminEnv> {
     enforcementRoutes(createWorkspaceRepo(deps.pool))
   );
   app.route('/v1/admin/rollback', rollbackRoutes(deps.pool, deps.store));
+  app.route('/v1/admin/releases', releaseRoutes(deps.pool));
 
   return app;
 }
