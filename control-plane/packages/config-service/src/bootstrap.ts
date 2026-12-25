@@ -30,6 +30,7 @@ export async function resolveBootstrap(
           key?: any;
           config?: any;
           enforcements?: any;
+          prices?: any;
         };
       };
     }
@@ -76,7 +77,12 @@ export async function resolveBootstrap(
   const manifest = await deps.store.getManifest(workspaceId, release);
   if (!manifest) return { status: 404, error: 'manifest_not_found' };
 
-  const artifacts: { key?: any; config?: any; enforcements?: any } = {};
+  const artifacts: {
+    key?: any;
+    config?: any;
+    enforcements?: any;
+    prices?: any;
+  } = {};
   let keyId: string | undefined;
 
   if (keyRow) {
@@ -100,6 +106,14 @@ export async function resolveBootstrap(
       'enf',
       workspaceId,
       manifest.enforcements
+    );
+  }
+
+  if (manifest.prices !== null && manifest.prices !== undefined) {
+    artifacts.prices = await deps.store.getArtifact(
+      'price',
+      workspaceId,
+      manifest.prices
     );
   }
 

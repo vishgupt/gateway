@@ -66,4 +66,49 @@ describe('resolveBootstrap', () => {
     );
     expect(out.status).toBe(401);
   });
+
+  it('returns price artifact when manifest includes prices', async () => {
+    const store = createArtifactStore(createMemoryKeyValue());
+    await store.putManifest('ws-1', 3, {
+      workspaceId: 'ws-1',
+      release: 3,
+      configs: { 'cfg-1': 3 },
+      keys: {},
+      enforcements: null,
+      prices: 3,
+    });
+    await store.putArtifact('cfg', 'cfg-1', 3, {
+      configId: 'cfg-1',
+      config: {},
+    });
+    await store.putArtifact('price', 'ws-1', 3, {
+      schemaVersion: 1,
+      workspaceId: 'ws-1',
+      artifactVersion: 3,
+      prices: [
+        {
+          provider: 'openai',
+          model: 'gpt-4o',
+          inputCostPerMillion: 1,
+          outputCostPerMillion: 2,
+        },
+      ],
+    });
+    const query = async (sql: string) => {
+      if (sql.includes('FROM configs')) {
+        return {
+          rows: [{ id: 'cfg-1', workspace_id: 'ws-1', deleted_at: null }],
+        };
+      }
+      if (sql.includes('FROM workspaces')) {
+        return { rows: [{ release: 3 }] };
+      }
+      return { rows: [] };
+    };
+    const out = await resolveBootstrap({ query, store }, { configId: 'cfg-1' });
+    expect(out.status).toBe(200);
+    if (out.status === 200) {
+      expect(out.data.artifacts.prices.prices[0].model).toBe('gpt-4o');
+    }
+  });
 });
