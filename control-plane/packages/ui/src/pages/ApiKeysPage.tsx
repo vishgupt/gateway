@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { KeyRound, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useLoad } from '../lib/useLoad';
 import type { ApiKeyRecord, ConfigRecord } from '../lib/types';
@@ -6,12 +7,19 @@ import {
   Badge,
   Button,
   ConfirmDialog,
+  DataTable,
+  EmptyState,
   ErrorBanner,
   Field,
   Input,
+  LoadingState,
   Modal,
   PageHeader,
   Select,
+  TableHead,
+  Td,
+  Th,
+  Tr,
 } from '../components/ui';
 import { KeyRevealModal } from '../components/KeyRevealModal';
 
@@ -110,58 +118,92 @@ export function ApiKeysPage() {
     <div>
       <PageHeader
         title="API Keys"
-        action={<Button onClick={() => openModal(null)}>New API key</Button>}
+        description="Keys used by applications to authenticate to the gateway."
+        icon={<KeyRound size={18} />}
+        action={
+          <Button onClick={() => openModal(null)}>
+            <Plus size={15} />
+            New API key
+          </Button>
+        }
       />
       <ErrorBanner message={error ?? actionError} />
       {loading ? (
-        <p className="text-sm text-gray-500">Loading…</p>
+        <LoadingState />
       ) : !keys.length ? (
-        <p className="text-sm text-gray-500">No API keys yet.</p>
+        <EmptyState
+          icon={<KeyRound size={20} />}
+          title="No API keys yet"
+          description="Create an API key to route requests through this workspace."
+          action={
+            <Button onClick={() => openModal(null)}>
+              <Plus size={15} />
+              New API key
+            </Button>
+          }
+        />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-gray-200 bg-gray-50 text-xs uppercase text-gray-500">
-              <tr>
-                <th className="p-3">Name</th>
-                <th className="p-3">Prefix</th>
-                <th className="p-3">Status</th>
-                <th className="p-3">Default config</th>
-                <th className="p-3" />
-              </tr>
-            </thead>
-            <tbody>
-              {keys.map((k) => (
-                <tr
-                  key={k.id}
-                  className="border-b border-gray-100 last:border-0"
-                >
-                  <td className="p-3 font-medium">{k.name}</td>
-                  <td className="p-3 font-mono text-xs">{k.key_prefix}…</td>
-                  <td className="p-3">
-                    <Badge tone={k.status === 'active' ? 'green' : 'red'}>
-                      {k.status}
-                    </Badge>
-                  </td>
-                  <td className="p-3">
-                    {configs.find((c) => c.id === k.default_config_id)?.slug ??
-                      '—'}
-                  </td>
-                  <td className="p-3 text-right">
-                    <Button variant="outline" onClick={() => openModal(k)}>
+        <DataTable>
+          <TableHead>
+            <tr>
+              <Th>Name</Th>
+              <Th>Prefix</Th>
+              <Th>Status</Th>
+              <Th>Default config</Th>
+              <Th className="text-right">Actions</Th>
+            </tr>
+          </TableHead>
+          <tbody>
+            {keys.map((k) => (
+              <Tr key={k.id}>
+                <Td className="font-medium text-slate-900">{k.name}</Td>
+                <Td>
+                  <code className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-700">
+                    {k.key_prefix}…
+                  </code>
+                </Td>
+                <Td>
+                  <Badge tone={k.status === 'active' ? 'green' : 'red'}>
+                    {k.status}
+                  </Badge>
+                </Td>
+                <Td className="text-slate-600">
+                  {configs.find((c) => c.id === k.default_config_id)?.slug ??
+                    '—'}
+                </Td>
+                <Td className="text-right">
+                  <div className="inline-flex gap-1.5">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openModal(k)}
+                    >
+                      <Pencil size={13} />
                       Edit
-                    </Button>{' '}
-                    <Button variant="outline" onClick={() => onRotate(k)}>
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onRotate(k)}
+                    >
+                      <RefreshCw size={13} />
                       Rotate
-                    </Button>{' '}
-                    <Button variant="danger" onClick={() => setDeleteTarget(k)}>
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                      onClick={() => setDeleteTarget(k)}
+                    >
+                      <Trash2 size={13} />
                       Delete
                     </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  </div>
+                </Td>
+              </Tr>
+            ))}
+          </tbody>
+        </DataTable>
       )}
 
       {modal.open && (
@@ -180,9 +222,13 @@ export function ApiKeysPage() {
           }
         >
           <ErrorBanner message={actionError} />
-          <form onSubmit={onSubmit} className="space-y-3">
+          <form onSubmit={onSubmit} className="space-y-4">
             <Field label="Name">
-              <Input value={name} onChange={(e) => setName(e.target.value)} />
+              <Input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="production-app"
+              />
             </Field>
             <Field label="Default config">
               <Select
@@ -201,6 +247,7 @@ export function ApiKeysPage() {
               <Input
                 value={scopesText}
                 onChange={(e) => setScopesText(e.target.value)}
+                placeholder="chat, embeddings"
               />
             </Field>
             {modal.editing && (

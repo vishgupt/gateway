@@ -1,7 +1,16 @@
 import { Link } from 'react-router-dom';
+import {
+  ArrowUpRight,
+  CircleDollarSign,
+  FileJson2,
+  KeyRound,
+  LayoutDashboard,
+  Plug,
+  ShieldCheck,
+} from 'lucide-react';
 import { api } from '../lib/api';
 import { useLoad } from '../lib/useLoad';
-import { Card, ErrorBanner, PageHeader } from '../components/ui';
+import { ErrorBanner, LoadingState, PageHeader } from '../components/ui';
 
 export function OverviewPage() {
   const { data, error, loading } = useLoad(() =>
@@ -16,32 +25,77 @@ export function OverviewPage() {
 
   const counts = data
     ? [
-        { label: 'Providers', value: data[0].length, to: '/providers' },
-        { label: 'Configs', value: data[1].length, to: '/configs' },
-        { label: 'API Keys', value: data[2].length, to: '/api-keys' },
-        { label: 'Policies', value: data[3].length, to: '/policies' },
-        { label: 'Model Prices', value: data[4].length, to: '/model-prices' },
+        {
+          label: 'Providers',
+          value: data[0].length,
+          to: '/providers',
+          icon: Plug,
+        },
+        {
+          label: 'Configs',
+          value: data[1].length,
+          to: '/configs',
+          icon: FileJson2,
+        },
+        {
+          label: 'API Keys',
+          value: data[2].length,
+          to: '/api-keys',
+          icon: KeyRound,
+        },
+        {
+          label: 'Policies',
+          value: data[3].length,
+          to: '/policies',
+          icon: ShieldCheck,
+        },
+        {
+          label: 'Model Prices',
+          value: data[4].length,
+          to: '/model-prices',
+          icon: CircleDollarSign,
+        },
       ]
     : [];
 
   return (
     <div>
-      <PageHeader title="Overview" />
+      <PageHeader
+        title="Overview"
+        description="A snapshot of this workspace's gateway configuration."
+        icon={<LayoutDashboard size={18} />}
+      />
       <ErrorBanner message={error} />
       {loading ? (
-        <p className="text-sm text-gray-500">Loading…</p>
+        <LoadingState />
       ) : (
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
-          {counts.map((c) => (
-            <Link key={c.label} to={c.to}>
-              <Card className="hover:border-gray-400">
-                <div className="text-xs uppercase tracking-wide text-gray-500">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          {counts.map((c) => {
+            const Icon = c.icon;
+            return (
+              <Link
+                key={c.label}
+                to={c.to}
+                className="group rounded-xl border border-slate-200 bg-white p-5 shadow-card transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md"
+              >
+                <div className="flex items-start justify-between">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+                    <Icon size={17} />
+                  </div>
+                  <ArrowUpRight
+                    size={15}
+                    className="text-slate-300 transition group-hover:text-indigo-400"
+                  />
+                </div>
+                <div className="mt-4 text-2xl font-semibold tracking-tight text-slate-900">
+                  {c.value}
+                </div>
+                <div className="mt-0.5 text-xs font-medium uppercase tracking-wider text-slate-500">
                   {c.label}
                 </div>
-                <div className="mt-2 text-2xl font-semibold">{c.value}</div>
-              </Card>
-            </Link>
-          ))}
+              </Link>
+            );
+          })}
         </div>
       )}
     </div>

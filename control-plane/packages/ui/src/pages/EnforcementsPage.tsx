@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { Save, SlidersHorizontal } from 'lucide-react';
 import { api } from '../lib/api';
 import { useLoad } from '../lib/useLoad';
 import {
@@ -7,7 +8,9 @@ import {
   ErrorBanner,
   Field,
   Input,
+  LoadingState,
   PageHeader,
+  SuccessBanner,
   Toggle,
 } from '../components/ui';
 
@@ -60,45 +63,56 @@ export function EnforcementsPage() {
 
   return (
     <div>
-      <PageHeader title="Enforcements" />
+      <PageHeader
+        title="Enforcements"
+        description="Workspace-wide guardrails applied to every gateway request."
+        icon={<SlidersHorizontal size={18} />}
+      />
       <ErrorBanner message={error ?? actionError} />
-      {saved && (
-        <div className="mb-4 rounded-md border border-green-200 bg-green-50 p-3 text-sm text-green-700">
-          Enforcements saved.
-        </div>
-      )}
+      <SuccessBanner message={saved ? 'Enforcements saved.' : null} />
       {loading ? (
-        <p className="text-sm text-gray-500">Loading…</p>
+        <LoadingState />
       ) : (
-        <Card className="max-w-xl">
-          <form onSubmit={onSubmit} className="space-y-4">
-            <Toggle
-              checked={lockout}
-              onChange={setLockout}
-              label="Gateway lockout"
-            />
-            <Toggle
-              checked={debugLog}
-              onChange={setDebugLog}
-              label="Debug log"
-            />
-            <Field label="Request timeout cap (ms)">
-              <Input
-                type="number"
-                value={timeoutMs}
-                onChange={(e) => setTimeoutMs(e.target.value)}
+        <Card className="max-w-2xl">
+          <form onSubmit={onSubmit} className="space-y-5">
+            <div className="space-y-2.5">
+              <Toggle
+                checked={lockout}
+                onChange={setLockout}
+                label="Gateway lockout"
+                description="Block all requests in this workspace until disabled."
               />
-            </Field>
-            <Field label="Cache TTL cap (ms)">
-              <Input
-                type="number"
-                value={cacheTtlMs}
-                onChange={(e) => setCacheTtlMs(e.target.value)}
+              <Toggle
+                checked={debugLog}
+                onChange={setDebugLog}
+                label="Debug log"
+                description="Emit verbose request diagnostics to workspace logs."
               />
-            </Field>
-            <Button type="submit" disabled={saving}>
-              Save enforcements
-            </Button>
+            </div>
+            <div className="grid grid-cols-1 gap-4 border-t border-slate-100 pt-5 sm:grid-cols-2">
+              <Field label="Request timeout cap (ms)">
+                <Input
+                  type="number"
+                  value={timeoutMs}
+                  onChange={(e) => setTimeoutMs(e.target.value)}
+                  placeholder="e.g. 30000"
+                />
+              </Field>
+              <Field label="Cache TTL cap (ms)">
+                <Input
+                  type="number"
+                  value={cacheTtlMs}
+                  onChange={(e) => setCacheTtlMs(e.target.value)}
+                  placeholder="e.g. 60000"
+                />
+              </Field>
+            </div>
+            <div className="border-t border-slate-100 pt-5">
+              <Button type="submit" disabled={saving}>
+                <Save size={15} />
+                Save enforcements
+              </Button>
+            </div>
           </form>
         </Card>
       )}

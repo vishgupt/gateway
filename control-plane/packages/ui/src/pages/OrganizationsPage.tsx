@@ -1,16 +1,25 @@
 import { useState, type FormEvent } from 'react';
+import { Building2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useLoad } from '../lib/useLoad';
 import { useOptionalAuth } from '../lib/auth';
 import type { Organization } from '../lib/types';
 import {
+  Badge,
   Button,
   ConfirmDialog,
+  DataTable,
+  EmptyState,
   ErrorBanner,
   Field,
   Input,
+  LoadingState,
   Modal,
   PageHeader,
+  TableHead,
+  Td,
+  Th,
+  Tr,
 } from '../components/ui';
 
 export function OrganizationsPage() {
@@ -92,55 +101,84 @@ export function OrganizationsPage() {
     <div>
       <PageHeader
         title="Organizations"
+        description="Top-level tenants that group workspaces and resources."
+        icon={<Building2 size={18} />}
         action={
-          <Button onClick={() => openModal(null)}>New organization</Button>
+          <Button onClick={() => openModal(null)}>
+            <Plus size={15} />
+            New organization
+          </Button>
         }
       />
       <ErrorBanner message={error ?? actionError} />
       {loading ? (
-        <p className="text-sm text-gray-500">Loading…</p>
+        <LoadingState />
       ) : !data?.length ? (
-        <p className="text-sm text-gray-500">No organizations yet.</p>
+        <EmptyState
+          icon={<Building2 size={20} />}
+          title="No organizations yet"
+          description="Create an organization to start grouping workspaces."
+          action={
+            <Button onClick={() => openModal(null)}>
+              <Plus size={15} />
+              New organization
+            </Button>
+          }
+        />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-gray-200 bg-gray-50 text-xs uppercase text-gray-500">
-              <tr>
-                <th className="p-3">Name</th>
-                <th className="p-3">Workspaces</th>
-                <th className="p-3">Created</th>
-                <th className="p-3" />
-              </tr>
-            </thead>
-            <tbody>
-              {data.map((org) => (
-                <tr
-                  key={org.id}
-                  className="border-b border-gray-100 last:border-0"
-                >
-                  <td className="p-3 font-medium">{org.name}</td>
-                  <td className="p-3">{org.workspaceCount}</td>
-                  <td className="p-3 text-xs text-gray-600">
-                    {org.createdAt
-                      ? new Date(org.createdAt).toLocaleString()
-                      : '—'}
-                  </td>
-                  <td className="p-3 text-right">
-                    <Button variant="outline" onClick={() => openModal(org)}>
-                      Edit
-                    </Button>{' '}
+        <DataTable>
+          <TableHead>
+            <tr>
+              <Th>Name</Th>
+              <Th>Workspaces</Th>
+              <Th>Created</Th>
+              <Th className="text-right">Actions</Th>
+            </tr>
+          </TableHead>
+          <tbody>
+            {data.map((org) => (
+              <Tr key={org.id}>
+                <Td className="font-medium text-slate-900">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
+                      <Building2 size={15} />
+                    </div>
+                    {org.name}
+                  </div>
+                </Td>
+                <Td>
+                  <Badge tone="indigo">{org.workspaceCount}</Badge>
+                </Td>
+                <Td className="text-xs text-slate-500">
+                  {org.createdAt
+                    ? new Date(org.createdAt).toLocaleString()
+                    : '—'}
+                </Td>
+                <Td className="text-right">
+                  <div className="inline-flex gap-1.5">
                     <Button
-                      variant="danger"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openModal(org)}
+                    >
+                      <Pencil size={13} />
+                      Edit
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-red-600 hover:bg-red-50 hover:text-red-700"
                       onClick={() => setDeleteTarget(org)}
                     >
+                      <Trash2 size={13} />
                       Delete
                     </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  </div>
+                </Td>
+              </Tr>
+            ))}
+          </tbody>
+        </DataTable>
       )}
 
       {modal.open && (
@@ -159,15 +197,20 @@ export function OrganizationsPage() {
           }
         >
           <ErrorBanner message={actionError} />
-          <form onSubmit={onSubmit} className="space-y-3">
+          <form onSubmit={onSubmit} className="space-y-4">
             <Field label="Name">
-              <Input value={name} onChange={(e) => setName(e.target.value)} />
+              <Input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Acme Inc."
+              />
             </Field>
             {!modal.editing && (
               <Field label="Initial workspace name (optional)">
                 <Input
                   value={initialWorkspaceName}
                   onChange={(e) => setInitialWorkspaceName(e.target.value)}
+                  placeholder="Production"
                 />
               </Field>
             )}

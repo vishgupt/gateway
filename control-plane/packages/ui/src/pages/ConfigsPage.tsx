@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { FileJson2, History, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useLoad } from '../lib/useLoad';
 import type { ConfigRecord, ConfigVersion } from '../lib/types';
@@ -6,12 +7,19 @@ import {
   Badge,
   Button,
   ConfirmDialog,
+  DataTable,
+  EmptyState,
   ErrorBanner,
   Field,
   Input,
+  LoadingState,
   Modal,
   PageHeader,
+  TableHead,
+  Td,
+  Th,
   Toggle,
+  Tr,
 } from '../components/ui';
 import { JsonEditor } from '../components/JsonEditor';
 
@@ -114,61 +122,95 @@ export function ConfigsPage() {
     <div>
       <PageHeader
         title="Configs"
-        action={<Button onClick={() => openModal(null)}>New config</Button>}
+        description="Reusable routing configurations synced to the data plane."
+        icon={<FileJson2 size={18} />}
+        action={
+          <Button onClick={() => openModal(null)}>
+            <Plus size={15} />
+            New config
+          </Button>
+        }
       />
       <ErrorBanner message={error ?? actionError} />
       {loading ? (
-        <p className="text-sm text-gray-500">Loading…</p>
+        <LoadingState />
       ) : !data?.length ? (
-        <p className="text-sm text-gray-500">No configs yet.</p>
+        <EmptyState
+          icon={<FileJson2 size={20} />}
+          title="No configs yet"
+          description="Create a config to define provider routing and fallbacks."
+          action={
+            <Button onClick={() => openModal(null)}>
+              <Plus size={15} />
+              New config
+            </Button>
+          }
+        />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-gray-200 bg-gray-50 text-xs uppercase text-gray-500">
-              <tr>
-                <th className="p-3">Slug</th>
-                <th className="p-3">Name</th>
-                <th className="p-3">Version</th>
-                <th className="p-3" />
-              </tr>
-            </thead>
-            <tbody>
-              {data.map((cfg) => (
-                <tr
-                  key={cfg.id}
-                  className="border-b border-gray-100 last:border-0"
-                >
-                  <td className="p-3 font-medium">{cfg.slug}</td>
-                  <td className="p-3">
-                    {cfg.name ?? '—'}{' '}
+        <DataTable>
+          <TableHead>
+            <tr>
+              <Th>Slug</Th>
+              <Th>Name</Th>
+              <Th>Version</Th>
+              <Th className="text-right">Actions</Th>
+            </tr>
+          </TableHead>
+          <tbody>
+            {data.map((cfg) => (
+              <Tr key={cfg.id}>
+                <Td className="font-mono text-xs font-medium text-slate-900">
+                  {cfg.slug}
+                </Td>
+                <Td>
+                  <div className="flex items-center gap-2">
+                    <span className="text-slate-700">{cfg.name ?? '—'}</span>
                     {cfg.is_default && <Badge tone="green">default</Badge>}
-                  </td>
-                  <td className="p-3">v{cfg.current_version_no ?? '—'}</td>
-                  <td className="p-3 text-right">
-                    <Button variant="outline" onClick={() => openVersions(cfg)}>
-                      Versions
-                    </Button>{' '}
-                    <Button variant="outline" onClick={() => openModal(cfg)}>
-                      Edit
-                    </Button>{' '}
+                  </div>
+                </Td>
+                <Td>
+                  <Badge tone="indigo">v{cfg.current_version_no ?? '—'}</Badge>
+                </Td>
+                <Td className="text-right">
+                  <div className="inline-flex gap-1.5">
                     <Button
-                      variant="danger"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openVersions(cfg)}
+                    >
+                      <History size={13} />
+                      Versions
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openModal(cfg)}
+                    >
+                      <Pencil size={13} />
+                      Edit
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-red-600 hover:bg-red-50 hover:text-red-700"
                       onClick={() => setDeleteTarget(cfg)}
                     >
+                      <Trash2 size={13} />
                       Delete
                     </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  </div>
+                </Td>
+              </Tr>
+            ))}
+          </tbody>
+        </DataTable>
       )}
 
       {modal.open && (
         <Modal
           title={modal.editing ? 'Edit config' : 'Create config'}
           onClose={closeModal}
+          size="lg"
           footer={
             <>
               <Button variant="outline" onClick={closeModal}>
@@ -181,24 +223,35 @@ export function ConfigsPage() {
           }
         >
           <ErrorBanner message={actionError} />
-          <form onSubmit={onSubmit} className="space-y-3">
-            <Field label="Slug">
-              <Input value={slug} onChange={(e) => setSlug(e.target.value)} />
-            </Field>
-            <Field label="Name">
-              <Input value={name} onChange={(e) => setName(e.target.value)} />
-            </Field>
+          <form onSubmit={onSubmit} className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Slug">
+                <Input
+                  value={slug}
+                  onChange={(e) => setSlug(e.target.value)}
+                  placeholder="pc-main"
+                />
+              </Field>
+              <Field label="Name">
+                <Input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Primary config"
+                />
+              </Field>
+            </div>
             <Toggle
               checked={isDefault}
               onChange={setIsDefault}
               label="Default config"
+              description="Use this config when an API key has no default assigned."
             />
             <Field label="Config JSON">
               <JsonEditor
                 ariaLabel="Config JSON"
                 value={configText}
                 onChange={setConfigText}
-                rows={10}
+                rows={12}
               />
             </Field>
           </form>
@@ -209,6 +262,7 @@ export function ConfigsPage() {
         <Modal
           title={`Versions — ${versions.config.slug}`}
           onClose={() => setVersions({ open: false, config: null, items: [] })}
+          size="lg"
           footer={
             <Button
               onClick={() =>
@@ -221,11 +275,14 @@ export function ConfigsPage() {
         >
           <div className="space-y-3">
             {versions.items.map((v) => (
-              <div key={v.id} className="rounded border border-gray-200 p-3">
-                <div className="mb-1 text-xs font-medium text-gray-600">
-                  v{v.version_no}
+              <div
+                key={v.id}
+                className="overflow-hidden rounded-xl border border-slate-200"
+              >
+                <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-3 py-2">
+                  <Badge tone="indigo">v{v.version_no}</Badge>
                 </div>
-                <pre className="overflow-x-auto rounded bg-gray-50 p-2 text-xs">
+                <pre className="overflow-x-auto bg-slate-950 p-3 font-mono text-xs leading-relaxed text-slate-100">
                   {JSON.stringify(v.config, null, 2)}
                 </pre>
               </div>

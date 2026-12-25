@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { History, RotateCcw } from 'lucide-react';
 import { api } from '../lib/api';
 import { useLoad } from '../lib/useLoad';
 import type { ReleaseSummary } from '../lib/types';
@@ -6,8 +7,16 @@ import {
   Badge,
   Button,
   ConfirmDialog,
+  DataTable,
+  EmptyState,
   ErrorBanner,
+  LoadingState,
   PageHeader,
+  SuccessBanner,
+  TableHead,
+  Td,
+  Th,
+  Tr,
 } from '../components/ui';
 
 export function RollbackPage() {
@@ -37,58 +46,77 @@ export function RollbackPage() {
 
   return (
     <div>
-      <PageHeader title="Rollback" />
+      <PageHeader
+        title="Rollback"
+        description="Publish a new release from any previous manifest."
+        icon={<History size={18} />}
+      />
       <ErrorBanner message={error ?? actionError} />
-      {message && (
-        <div className="mb-4 rounded-md border border-green-200 bg-green-50 p-3 text-sm text-green-700">
-          {message}
-        </div>
-      )}
+      <SuccessBanner message={message} />
       {loading ? (
-        <p className="text-sm text-gray-500">Loading…</p>
+        <LoadingState />
       ) : !data?.length ? (
-        <p className="text-sm text-gray-500">No releases yet.</p>
+        <EmptyState
+          icon={<History size={20} />}
+          title="No releases yet"
+          description="Releases appear here once changes are published."
+        />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-gray-200 bg-gray-50 text-xs uppercase text-gray-500">
-              <tr>
-                <th className="p-3">Release</th>
-                <th className="p-3">Created</th>
-                <th className="p-3">Contents</th>
-                <th className="p-3" />
-              </tr>
-            </thead>
-            <tbody>
-              {data.map((r) => (
-                <tr
-                  key={r.release}
-                  className="border-b border-gray-100 last:border-0"
-                >
-                  <td className="p-3 font-medium">
-                    #{r.release}{' '}
-                    {r.release === latestRelease && (
-                      <Badge tone="green">current</Badge>
+        <DataTable>
+          <TableHead>
+            <tr>
+              <Th>Release</Th>
+              <Th>Created</Th>
+              <Th>Contents</Th>
+              <Th className="text-right">Actions</Th>
+            </tr>
+          </TableHead>
+          <tbody>
+            {data.map((r) => (
+              <Tr key={r.release}>
+                <Td className="font-mono font-medium text-slate-900">
+                  #{r.release}{' '}
+                  {r.release === latestRelease && (
+                    <Badge tone="green">current</Badge>
+                  )}
+                </Td>
+                <Td className="text-xs text-slate-500">
+                  {new Date(r.createdAt).toLocaleString()}
+                </Td>
+                <Td>
+                  <div className="flex flex-wrap gap-1.5 text-[11px]">
+                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-700">
+                      {r.configCount} configs
+                    </span>
+                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-700">
+                      {r.keyCount} keys
+                    </span>
+                    {r.hasEnforcements && (
+                      <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-indigo-700">
+                        enforcements
+                      </span>
                     )}
-                  </td>
-                  <td className="p-3 text-xs text-gray-600">
-                    {new Date(r.createdAt).toLocaleString()}
-                  </td>
-                  <td className="p-3 text-xs">
-                    {r.configCount} configs · {r.keyCount} keys
-                    {r.hasEnforcements ? ' · enforcements' : ''}
-                    {r.hasPrices ? ' · prices' : ''}
-                  </td>
-                  <td className="p-3 text-right">
-                    <Button variant="outline" onClick={() => setTarget(r)}>
-                      Rollback
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                    {r.hasPrices && (
+                      <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-emerald-700">
+                        prices
+                      </span>
+                    )}
+                  </div>
+                </Td>
+                <Td className="text-right">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setTarget(r)}
+                  >
+                    <RotateCcw size={13} />
+                    Rollback
+                  </Button>
+                </Td>
+              </Tr>
+            ))}
+          </tbody>
+        </DataTable>
       )}
 
       {target && (

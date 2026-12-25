@@ -1,4 +1,11 @@
 import { useState, type FormEvent } from 'react';
+import {
+  ArrowRightLeft,
+  FolderKanban,
+  Pencil,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import { api } from '../lib/api';
 import { useLoad } from '../lib/useLoad';
 import { useOptionalAuth } from '../lib/auth';
@@ -7,12 +14,19 @@ import {
   Badge,
   Button,
   ConfirmDialog,
+  DataTable,
+  EmptyState,
   ErrorBanner,
   Field,
   Input,
+  LoadingState,
   Modal,
   PageHeader,
   Select,
+  TableHead,
+  Td,
+  Th,
+  Tr,
 } from '../components/ui';
 
 export function WorkspacesPage() {
@@ -97,65 +111,94 @@ export function WorkspacesPage() {
     <div>
       <PageHeader
         title="Workspaces"
-        action={<Button onClick={() => openModal(null)}>New workspace</Button>}
+        description="Isolated environments for configs, keys, and policies."
+        icon={<FolderKanban size={18} />}
+        action={
+          <Button onClick={() => openModal(null)}>
+            <Plus size={15} />
+            New workspace
+          </Button>
+        }
       />
       <ErrorBanner message={error ?? actionError} />
       {loading ? (
-        <p className="text-sm text-gray-500">Loading…</p>
+        <LoadingState />
       ) : !workspaces.length ? (
-        <p className="text-sm text-gray-500">No workspaces yet.</p>
+        <EmptyState
+          icon={<FolderKanban size={20} />}
+          title="No workspaces yet"
+          description="Create a workspace to configure routing, keys, and policies."
+          action={
+            <Button onClick={() => openModal(null)}>
+              <Plus size={15} />
+              New workspace
+            </Button>
+          }
+        />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-gray-200 bg-gray-50 text-xs uppercase text-gray-500">
-              <tr>
-                <th className="p-3">Workspace</th>
-                <th className="p-3">Organization</th>
-                <th className="p-3">Created</th>
-                <th className="p-3" />
-              </tr>
-            </thead>
-            <tbody>
-              {workspaces.map((w) => {
-                const active = authCtx?.auth?.workspaceId === w.id;
-                return (
-                  <tr
-                    key={w.id}
-                    className="border-b border-gray-100 last:border-0"
-                  >
-                    <td className="p-3 font-medium">
-                      {w.name} {active && <Badge tone="green">active</Badge>}
-                    </td>
-                    <td className="p-3">{w.organizationName}</td>
-                    <td className="p-3 text-xs text-gray-600">
-                      {w.createdAt
-                        ? new Date(w.createdAt).toLocaleString()
-                        : '—'}
-                    </td>
-                    <td className="p-3 text-right">
+        <DataTable>
+          <TableHead>
+            <tr>
+              <Th>Workspace</Th>
+              <Th>Organization</Th>
+              <Th>Created</Th>
+              <Th className="text-right">Actions</Th>
+            </tr>
+          </TableHead>
+          <tbody>
+            {workspaces.map((w) => {
+              const active = authCtx?.auth?.workspaceId === w.id;
+              return (
+                <Tr key={w.id}>
+                  <Td className="font-medium text-slate-900">
+                    <div className="flex items-center gap-2.5">
+                      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
+                        <FolderKanban size={15} />
+                      </div>
+                      {w.name}
+                      {active && <Badge tone="green">active</Badge>}
+                    </div>
+                  </Td>
+                  <Td className="text-slate-600">{w.organizationName}</Td>
+                  <Td className="text-xs text-slate-500">
+                    {w.createdAt ? new Date(w.createdAt).toLocaleString() : '—'}
+                  </Td>
+                  <Td className="text-right">
+                    <div className="inline-flex gap-1.5">
                       {!active && (
-                        <>
-                          <Button variant="outline" onClick={() => onSwitch(w)}>
-                            Switch
-                          </Button>{' '}
-                        </>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => onSwitch(w)}
+                        >
+                          <ArrowRightLeft size={13} />
+                          Switch
+                        </Button>
                       )}
-                      <Button variant="outline" onClick={() => openModal(w)}>
-                        Edit
-                      </Button>{' '}
                       <Button
-                        variant="danger"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openModal(w)}
+                      >
+                        <Pencil size={13} />
+                        Edit
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-red-600 hover:bg-red-50 hover:text-red-700"
                         onClick={() => setDeleteTarget(w)}
                       >
+                        <Trash2 size={13} />
                         Delete
                       </Button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                    </div>
+                  </Td>
+                </Tr>
+              );
+            })}
+          </tbody>
+        </DataTable>
       )}
 
       {modal.open && (
@@ -174,7 +217,7 @@ export function WorkspacesPage() {
           }
         >
           <ErrorBanner message={actionError} />
-          <form onSubmit={onSubmit} className="space-y-3">
+          <form onSubmit={onSubmit} className="space-y-4">
             <Field label="Organization">
               <Select
                 value={orgId}
@@ -189,7 +232,11 @@ export function WorkspacesPage() {
               </Select>
             </Field>
             <Field label="Name">
-              <Input value={name} onChange={(e) => setName(e.target.value)} />
+              <Input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Production"
+              />
             </Field>
           </form>
         </Modal>

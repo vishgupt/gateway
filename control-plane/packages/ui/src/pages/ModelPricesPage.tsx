@@ -1,15 +1,23 @@
 import { useState, type FormEvent } from 'react';
+import { CircleDollarSign, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useLoad } from '../lib/useLoad';
 import type { ModelPrice } from '../lib/types';
 import {
   Button,
   ConfirmDialog,
+  DataTable,
+  EmptyState,
   ErrorBanner,
   Field,
   Input,
+  LoadingState,
   Modal,
   PageHeader,
+  TableHead,
+  Td,
+  Th,
+  Tr,
 } from '../components/ui';
 
 export function ModelPricesPage() {
@@ -80,48 +88,81 @@ export function ModelPricesPage() {
     <div>
       <PageHeader
         title="Model Prices"
-        action={<Button onClick={() => openModal(null)}>New price</Button>}
+        description="Per-token costs used to enforce USD spend budgets."
+        icon={<CircleDollarSign size={18} />}
+        action={
+          <Button onClick={() => openModal(null)}>
+            <Plus size={15} />
+            New price
+          </Button>
+        }
       />
       <ErrorBanner message={error ?? actionError} />
       {loading ? (
-        <p className="text-sm text-gray-500">Loading…</p>
+        <LoadingState />
       ) : !data?.length ? (
-        <p className="text-sm text-gray-500">No model prices yet.</p>
+        <EmptyState
+          icon={<CircleDollarSign size={20} />}
+          title="No model prices yet"
+          description="Add pricing for the models you use to enable cost budgets."
+          action={
+            <Button onClick={() => openModal(null)}>
+              <Plus size={15} />
+              New price
+            </Button>
+          }
+        />
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-gray-200 bg-gray-50 text-xs uppercase text-gray-500">
-              <tr>
-                <th className="p-3">Provider</th>
-                <th className="p-3">Model</th>
-                <th className="p-3">Input $/1M</th>
-                <th className="p-3">Output $/1M</th>
-                <th className="p-3" />
-              </tr>
-            </thead>
-            <tbody>
-              {data.map((p) => (
-                <tr
-                  key={p.id}
-                  className="border-b border-gray-100 last:border-0"
-                >
-                  <td className="p-3">{p.provider}</td>
-                  <td className="p-3 font-medium">{p.model}</td>
-                  <td className="p-3">{p.input_cost_per_million}</td>
-                  <td className="p-3">{p.output_cost_per_million}</td>
-                  <td className="p-3 text-right">
-                    <Button variant="outline" onClick={() => openModal(p)}>
+        <DataTable>
+          <TableHead>
+            <tr>
+              <Th>Provider</Th>
+              <Th>Model</Th>
+              <Th>Input $/1M</Th>
+              <Th>Output $/1M</Th>
+              <Th className="text-right">Actions</Th>
+            </tr>
+          </TableHead>
+          <tbody>
+            {data.map((p) => (
+              <Tr key={p.id}>
+                <Td>
+                  <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-700">
+                    {p.provider}
+                  </span>
+                </Td>
+                <Td className="font-medium text-slate-900">{p.model}</Td>
+                <Td className="font-mono text-xs text-slate-700">
+                  ${p.input_cost_per_million}
+                </Td>
+                <Td className="font-mono text-xs text-slate-700">
+                  ${p.output_cost_per_million}
+                </Td>
+                <Td className="text-right">
+                  <div className="inline-flex gap-1.5">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openModal(p)}
+                    >
+                      <Pencil size={13} />
                       Edit
-                    </Button>{' '}
-                    <Button variant="danger" onClick={() => setDeleteTarget(p)}>
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                      onClick={() => setDeleteTarget(p)}
+                    >
+                      <Trash2 size={13} />
                       Delete
                     </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  </div>
+                </Td>
+              </Tr>
+            ))}
+          </tbody>
+        </DataTable>
       )}
 
       {modal.open && (
@@ -140,32 +181,43 @@ export function ModelPricesPage() {
           }
         >
           <ErrorBanner message={actionError} />
-          <form onSubmit={onSubmit} className="space-y-3">
-            <Field label="Provider">
-              <Input
-                value={provider}
-                onChange={(e) => setProvider(e.target.value)}
-              />
-            </Field>
-            <Field label="Model">
-              <Input value={model} onChange={(e) => setModel(e.target.value)} />
-            </Field>
-            <Field label="Input cost per million">
-              <Input
-                type="number"
-                step="any"
-                value={inputCost}
-                onChange={(e) => setInputCost(e.target.value)}
-              />
-            </Field>
-            <Field label="Output cost per million">
-              <Input
-                type="number"
-                step="any"
-                value={outputCost}
-                onChange={(e) => setOutputCost(e.target.value)}
-              />
-            </Field>
+          <form onSubmit={onSubmit} className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Provider">
+                <Input
+                  value={provider}
+                  onChange={(e) => setProvider(e.target.value)}
+                  placeholder="openai"
+                />
+              </Field>
+              <Field label="Model">
+                <Input
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  placeholder="gpt-4o"
+                />
+              </Field>
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Input cost per million">
+                <Input
+                  type="number"
+                  step="any"
+                  value={inputCost}
+                  onChange={(e) => setInputCost(e.target.value)}
+                  placeholder="0.00"
+                />
+              </Field>
+              <Field label="Output cost per million">
+                <Input
+                  type="number"
+                  step="any"
+                  value={outputCost}
+                  onChange={(e) => setOutputCost(e.target.value)}
+                  placeholder="0.00"
+                />
+              </Field>
+            </div>
           </form>
         </Modal>
       )}
