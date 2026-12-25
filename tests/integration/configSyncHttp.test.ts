@@ -1,0 +1,120 @@
+import { Pool } from 'pg';
+import { Hono } from 'hono';
+import {
+  createArtifactStore,
+  createMemoryKeyValue,
+} from '@gateway/control-schema';
+import { createConfigResolver } from '../../src/middlewares/configResolver';
+import { createConfigServiceApp } from '../../control-plane/packages/config-service/src/app';
+import { createProviderRepo } from '../../control-plane/packages/admin-api/src/repositories/providers';
+import { createConfigRepo } from '../../control-plane/packages/admin-api/src/repositories/configs';
+import { createApiKeyRepo } from '../../control-plane/packages/admin-api/src/repositories/apiKeys';
+import { publishPendingOnce } from '../../control-plane/packages/admin-api/src/publisher';
+import {
+  createTestDb,
+  truncateAll,
+} from '../../control-plane/packages/admin-api/tests/helpers/db';
+
+const DB_URL = process.env.TEST_DATABASE_URL;
+
+describe('config sync over HTTP', () => {
+  let pool: Pool;
+  let wsId: string;
+  const originalFetch = (globalThis as any).fetch;
+
+  beforeAll(async () => {
+    if (!DB_URL) return;
+    process.env.CONTROL_PLANE_ENCRYPTION_KEY = 'test-key';
+    process.env.CONFIG_SERVICE_URL = 'http://cs.local';
+    process.env.CONFIG_SERVICE_TOKEN = 'tok';
+    pool = new Pool({ connectionString: DB_URL });
+    const client = await createTestDb();
+    await truncateAll(client);
+    const org = await client.query(
+      "INSERT INTO organizations (name) VALUES ('o') RETURNING id"
+    );
+    const ws = await client.query(
+      "INSERT INTO workspaces (org_id, name) VALUES ($1,'w') RETURNING id",
+      [org.rows[0].id]
+    );
+    wsId = ws.rows[0].id;
+    await client.end();
+  });
+
+  afterAll(async () => {
+    (globalThis as any).fetch = originalFetch;
+    if (pool) await pool.end();
+  });
+
+  it('polls releases and serves updated compiled config through the real config service', async () => {
+    if (!DB_URL) return;
+    const store = createArtifactStore(createMemoryKeyValue());
+    const providers = createProviderRepo(pool);
+    const configs = createConfigRepo(pool);
+    const apiKeys = createApiKeyRepo(pool);
+
+    const provider = await providers.create(wsId, {
+      slug: '@openai-prod',
+      provider_type: 'openai',
+      credentials: { api_key: 'sk-1' },
+    });
+    const config = await configs.create(wsId, {
+      slug: 'pc-main',
+      config: { provider: '@openai-prod' },
+    });
+    const { plaintextKey } = await apiKeys.create(wsId, {
+      name: 'default',
+      default_config_id: config.id,
+    });
+    await publishPendingOnce({ pool, store });
+
+    const configServiceApp = createConfigServiceApp({
+      pool,
+      store,
+      token: 'tok',
+    });
+
+    (globalThis as any).fetch = async (input: any, init?: any) => {
+      const url = new URL(String(input));
+      if (url.origin === 'http://cs.local') {
+        return configServiceApp.request(url.pathname + url.search, {
+          method: init?.method,
+          headers: init?.headers,
+          body: init?.body,
+        });
+      }
+      return originalFetch(input, init);
+    };
+
+    const gatewayApp = new Hono();
+    gatewayApp.use('/v1/*', createConfigResolver({ pollIntervalMs: 0 }));
+    gatewayApp.post('/v1/test', (c) =>
+      c.json({
+        resolved: (c as any).get('resolvedConfig') ?? null,
+        policy: (c as any).get('policyContext') ?? null,
+      })
+    );
+
+    const first = await gatewayApp.request('/v1/test', {
+      method: 'POST',
+      headers: { 'x-portkey-api-key': plaintextKey },
+    });
+    expect(first.status).toBe(200);
+    const firstBody = (await first.json()) as any;
+    expect(firstBody.resolved).toEqual({ provider: 'openai', apiKey: 'sk-1' });
+    expect(firstBody.policy.workspaceId).toBe(wsId);
+
+    await providers.update(wsId, provider.id, {
+      credentials: { api_key: 'sk-2' },
+    });
+    await publishPendingOnce({ pool, store });
+
+    const second = await gatewayApp.request('/v1/test', {
+      method: 'POST',
+      headers: { 'x-portkey-api-key': plaintextKey },
+    });
+    expect(second.status).toBe(200);
+    const secondBody = (await second.json()) as any;
+    expect(secondBody.resolved).toEqual({ provider: 'openai', apiKey: 'sk-2' });
+  });
+});
