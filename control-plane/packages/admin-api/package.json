@@ -5,7 +5,8 @@
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
-    "dev": "tsx src/index.ts"
+    "dev": "tsx src/index.ts",
+    "worker": "tsx src/worker.ts"
   },
   "dependencies": {
     "@gateway/control-schema": "*",
