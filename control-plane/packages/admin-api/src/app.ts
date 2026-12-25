@@ -12,12 +12,15 @@ import { createModelPriceRepo } from './repositories/modelPrices';
 import { modelPriceRoutes } from './routes/modelPrices';
 import { createWorkspaceRepo } from './repositories/workspaces';
 import { enforcementRoutes } from './routes/enforcements';
+import { rollbackRoutes } from './routes/rollback';
+import { ArtifactStore } from '@gateway/control-schema';
 
 export interface AdminAppDeps {
   pool: {
     query: (...args: any[]) => Promise<any>;
     connect?: (...args: any[]) => Promise<any>;
   };
+  store?: ArtifactStore;
 }
 
 export function createAdminApp(deps: AdminAppDeps): Hono<AdminEnv> {
@@ -42,6 +45,7 @@ export function createAdminApp(deps: AdminAppDeps): Hono<AdminEnv> {
     '/v1/admin/enforcements',
     enforcementRoutes(createWorkspaceRepo(deps.pool))
   );
+  app.route('/v1/admin/rollback', rollbackRoutes(deps.pool, deps.store));
 
   return app;
 }

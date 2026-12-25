@@ -12,7 +12,7 @@ async function main() {
   const kv = new Redis(redisUrl);
   const store = createArtifactStore(kv as any);
 
-  const app = createAdminApp({ pool });
+  const app = createAdminApp({ pool, store });
   const port = Number(process.env.PORT || 8790);
 
   setInterval(async () => {
