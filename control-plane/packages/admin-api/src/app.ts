@@ -6,6 +6,10 @@ import { createConfigRepo } from './repositories/configs';
 import { configRoutes } from './routes/configs';
 import { createApiKeyRepo } from './repositories/apiKeys';
 import { apiKeyRoutes } from './routes/apiKeys';
+import { createPolicyRepo } from './repositories/policies';
+import { policyRoutes } from './routes/policies';
+import { createModelPriceRepo } from './repositories/modelPrices';
+import { modelPriceRoutes } from './routes/modelPrices';
 
 export interface AdminAppDeps {
   pool: {
@@ -27,6 +31,11 @@ export function createAdminApp(deps: AdminAppDeps): Hono<AdminEnv> {
   app.route('/v1/admin/providers', providerRoutes(providers));
   app.route('/v1/admin/configs', configRoutes(configs));
   app.route('/v1/admin/api-keys', apiKeyRoutes(createApiKeyRepo(deps.pool)));
+  app.route('/v1/admin/policies', policyRoutes(createPolicyRepo(deps.pool)));
+  app.route(
+    '/v1/admin/model-prices',
+    modelPriceRoutes(createModelPriceRepo(deps.pool))
+  );
 
   return app;
 }
