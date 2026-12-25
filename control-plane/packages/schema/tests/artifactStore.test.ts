@@ -16,6 +16,7 @@ describe('artifact store', () => {
       configs: { c1: 3 },
       keys: {},
       enforcements: null,
+      prices: null,
     });
     expect((await store.getManifest('ws1', 3))?.configs).toEqual({ c1: 3 });
 
