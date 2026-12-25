@@ -4,10 +4,14 @@ import type {
   ConfigRecord,
   ConfigVersion,
   Enforcements,
+  MeResponse,
   ModelPrice,
+  Organization,
   Policy,
   Provider,
   ReleaseSummary,
+  SwitchResult,
+  Workspace,
 } from './types';
 
 const TOKEN_KEY = 'portkey_admin_token';
@@ -75,7 +79,40 @@ export const api = {
     request<{ token: string; auth: Claims }>('POST', '/v1/admin/auth/login', {
       password,
     }),
-  me: () => request<{ auth: Claims }>('GET', '/v1/admin/me'),
+  me: () => request<MeResponse>('GET', '/v1/admin/me'),
+
+  switchWorkspace: (workspaceId: string) =>
+    request<SwitchResult>('POST', '/v1/admin/auth/switch', { workspaceId }),
+
+  organizations: {
+    list: () => request<Organization[]>('GET', '/v1/admin/organizations'),
+    create: (input: { name: string; initialWorkspaceName?: string }) =>
+      request<{ organization: Organization; workspace?: Workspace }>(
+        'POST',
+        '/v1/admin/organizations',
+        input
+      ),
+    update: (id: string, input: { name: string }) =>
+      request<Organization>('PATCH', `/v1/admin/organizations/${id}`, input),
+    remove: (id: string) =>
+      request<{ deleted: boolean }>('DELETE', `/v1/admin/organizations/${id}`),
+  },
+
+  workspaces: {
+    list: (orgId?: string) =>
+      request<Workspace[]>(
+        'GET',
+        orgId
+          ? `/v1/admin/workspaces?orgId=${encodeURIComponent(orgId)}`
+          : '/v1/admin/workspaces'
+      ),
+    create: (input: { orgId: string; name: string }) =>
+      request<Workspace>('POST', '/v1/admin/workspaces', input),
+    update: (id: string, input: { name: string }) =>
+      request<Workspace>('PATCH', `/v1/admin/workspaces/${id}`, input),
+    remove: (id: string) =>
+      request<{ deleted: boolean }>('DELETE', `/v1/admin/workspaces/${id}`),
+  },
 
   providers: {
     list: () => request<Provider[]>('GET', '/v1/admin/providers'),

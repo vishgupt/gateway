@@ -83,3 +83,31 @@ export interface ReleaseSummary {
   hasEnforcements: boolean;
   hasPrices: boolean;
 }
+
+export interface Organization {
+  id: string;
+  name: string;
+  createdAt: string;
+  workspaceCount: number;
+}
+
+export interface Workspace {
+  id: string;
+  organizationId: string;
+  organizationName: string;
+  name: string;
+  createdAt: string;
+}
+
+export interface MeResponse {
+  auth: Claims;
+  organization: { id: string; name: string } | null;
+  workspace: { id: string; name: string } | null;
+}
+
+export interface SwitchResult {
+  token: string;
+  auth: Claims;
+  organization: { id: string; name: string };
+  workspace: { id: string; name: string };
+}
