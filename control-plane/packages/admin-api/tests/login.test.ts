@@ -89,9 +89,12 @@ describe('admin login', () => {
       headers: { authorization: `Bearer ${data.token}` },
     });
     expect(me.status).toBe(200);
-    expect(((await me.json()) as any).auth.workspaceId).toBe(
+    const meBody = (await me.json()) as any;
+    expect(meBody.auth.workspaceId).toBe(
       '00000000-0000-0000-0000-000000000002'
     );
+    expect(meBody.organization.name).toBe('Default Organization');
+    expect(meBody.workspace.name).toBe('Default Workspace');
   });
 
   it('uses configured org/workspace claims and errors when workspace missing', async () => {
@@ -125,7 +128,11 @@ describe('admin login', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ password: 'secret' }),
     });
-    expect(missing.status).toBe(500);
+    expect(missing.status).toBe(200);
+    const missingData = ((await missing.json()) as any).data;
+    expect(missingData.auth.workspaceId).toBe(
+      '00000000-0000-0000-0000-000000000002'
+    );
     delete process.env.ADMIN_ORG_ID;
     delete process.env.ADMIN_WORKSPACE_ID;
     delete process.env.ADMIN_ROLE;

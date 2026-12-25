@@ -14,7 +14,7 @@ import { createWorkspaceRepo } from './repositories/workspaces';
 import { enforcementRoutes } from './routes/enforcements';
 import { rollbackRoutes } from './routes/rollback';
 import { ArtifactStore } from '@gateway/control-schema';
-import { loginHandler } from './routes/auth';
+import { loginHandler, meHandler, switchHandler } from './routes/auth';
 import { releaseRoutes } from './routes/releases';
 import { mountUi } from './uiStatic';
 import { createOrganizationRepo } from './repositories/organizations';
@@ -40,7 +40,8 @@ export function createAdminApp(deps: AdminAppDeps): Hono<AdminEnv> {
 
   app.use('/v1/admin/*', adminAuthMiddleware);
 
-  app.get('/v1/admin/me', (c) => c.json({ auth: c.get('auth') }));
+  app.post('/v1/admin/auth/switch', switchHandler(deps.pool));
+  app.get('/v1/admin/me', meHandler(deps.pool));
   app.route('/v1/admin/providers', providerRoutes(providers));
   app.route('/v1/admin/configs', configRoutes(configs));
   app.route('/v1/admin/api-keys', apiKeyRoutes(createApiKeyRepo(deps.pool)));
