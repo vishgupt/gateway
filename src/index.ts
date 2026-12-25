@@ -16,6 +16,10 @@ import { requestValidator } from './middlewares/requestValidator';
 import { hooks } from './middlewares/hooks';
 import { memoryCache } from './middlewares/cache';
 import { configResolver } from './middlewares/configResolver';
+import {
+  policyEnforcer,
+  setDefaultPolicyStateStore,
+} from './middlewares/policyEnforcer';
 
 // Handlers
 import { proxyHandler } from './handlers/proxyHandler';
@@ -49,6 +53,15 @@ const runtime = getRuntimeKey();
 
 if (runtime === 'node' && process.env.REDIS_CONNECTION_STRING) {
   createCacheBackendsRedis(process.env.REDIS_CONNECTION_STRING);
+  import('./middlewares/policyEnforcer/redisStateStore')
+    .then(({ createRedisPolicyStateStore }) => {
+      setDefaultPolicyStateStore(
+        createRedisPolicyStateStore(
+          process.env.REDIS_CONNECTION_STRING as string
+        )
+      );
+    })
+    .catch(() => {});
 }
 
 if (runtime === 'node' && process.env.CONFIG_SERVICE_URL) {
@@ -124,6 +137,7 @@ app.get('/v1/models', modelsHandler);
 app.use('*', hooks);
 
 app.use('/v1/*', configResolver);
+app.use('/v1/*', policyEnforcer);
 
 if (conf.cache === true) {
   app.use('*', memoryCache());
