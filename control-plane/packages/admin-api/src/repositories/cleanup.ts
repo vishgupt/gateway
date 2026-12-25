@@ -1,0 +1,113 @@
+import {
+  ArtifactStore,
+  artifactRedisKey,
+  manifestRedisKey,
+  releaseRedisKey,
+} from '@gateway/control-schema';
+
+type Queryable = { query: (sql: string, params?: any[]) => Promise<any> };
+
+export async function collectWorkspaceArtifactKeys(
+  client: Queryable,
+  workspaceIds: string[]
+): Promise<string[]> {
+  if (!workspaceIds.length) return [];
+  const res = await client.query(
+    'SELECT workspace_id, release, manifest FROM release_manifests WHERE workspace_id = ANY($1::uuid[])',
+    [workspaceIds]
+  );
+  const keys = new Set<string>();
+  for (const wsId of workspaceIds) keys.add(releaseRedisKey(wsId));
+  for (const row of res.rows) {
+    const wsId = row.workspace_id;
+    keys.add(manifestRedisKey(wsId, Number(row.release)));
+    const manifest: any = row.manifest ?? {};
+    for (const [id, version] of Object.entries(manifest.configs ?? {})) {
+      keys.add(artifactRedisKey('cfg', id, Number(version)));
+    }
+    for (const [id, version] of Object.entries(manifest.keys ?? {})) {
+      keys.add(artifactRedisKey('key', id, Number(version)));
+    }
+    if (manifest.enforcements !== null && manifest.enforcements !== undefined) {
+      keys.add(artifactRedisKey('enf', wsId, Number(manifest.enforcements)));
+    }
+    if (manifest.prices !== null && manifest.prices !== undefined) {
+      keys.add(artifactRedisKey('price', wsId, Number(manifest.prices)));
+    }
+  }
+  return Array.from(keys);
+}
+
+async function cleanupKeys(store: ArtifactStore | undefined, keys: string[]) {
+  if (!store || !keys.length) return;
+  try {
+    await store.delete(...keys);
+  } catch (err) {
+    console.error('artifact cleanup error', err);
+  }
+}
+
+export async function deleteWorkspaceWithCleanup(
+  pool: { connect?: (...a: any[]) => Promise<any> },
+  store: ArtifactStore | undefined,
+  workspaceId: string
+): Promise<boolean> {
+  const client = await (pool as any).connect();
+  let keys: string[] = [];
+  try {
+    await client.query('BEGIN');
+    const ws = await client.query(
+      'SELECT id FROM workspaces WHERE id = $1 FOR UPDATE',
+      [workspaceId]
+    );
+    if (!ws.rows[0]) {
+      await client.query('ROLLBACK');
+      return false;
+    }
+    keys = await collectWorkspaceArtifactKeys(client, [workspaceId]);
+    await client.query('DELETE FROM workspaces WHERE id = $1', [workspaceId]);
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+  await cleanupKeys(store, keys);
+  return true;
+}
+
+export async function deleteOrganizationWithCleanup(
+  pool: { connect?: (...a: any[]) => Promise<any> },
+  store: ArtifactStore | undefined,
+  orgId: string
+): Promise<boolean> {
+  const client = await (pool as any).connect();
+  let keys: string[] = [];
+  try {
+    await client.query('BEGIN');
+    const org = await client.query(
+      'SELECT id FROM organizations WHERE id = $1 FOR UPDATE',
+      [orgId]
+    );
+    if (!org.rows[0]) {
+      await client.query('ROLLBACK');
+      return false;
+    }
+    const wsRes = await client.query(
+      'SELECT id FROM workspaces WHERE org_id = $1',
+      [orgId]
+    );
+    const workspaceIds = wsRes.rows.map((r: any) => r.id);
+    keys = await collectWorkspaceArtifactKeys(client, workspaceIds);
+    await client.query('DELETE FROM organizations WHERE id = $1', [orgId]);
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+  await cleanupKeys(store, keys);
+  return true;
+}
