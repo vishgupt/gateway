@@ -16,6 +16,7 @@ import { rollbackRoutes } from './routes/rollback';
 import { ArtifactStore } from '@gateway/control-schema';
 import { loginHandler } from './routes/auth';
 import { releaseRoutes } from './routes/releases';
+import { mountUi } from './uiStatic';
 
 export interface AdminAppDeps {
   pool: {
@@ -51,6 +52,9 @@ export function createAdminApp(deps: AdminAppDeps): Hono<AdminEnv> {
   );
   app.route('/v1/admin/rollback', rollbackRoutes(deps.pool, deps.store));
   app.route('/v1/admin/releases', releaseRoutes(deps.pool));
+
+  app.notFound((c) => c.json({ error: 'not_found' }, 404));
+  mountUi(app);
 
   return app;
 }

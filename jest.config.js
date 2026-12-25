@@ -10,5 +10,9 @@ export default {
     '^@gateway/control-schema/(.*)$':
       '<rootDir>/control-plane/packages/schema/$1',
   },
+  testPathIgnorePatterns: [
+    '/node_modules/',
+    '<rootDir>/control-plane/packages/ui/',
+  ],
   testTimeout: 30000, // Set default timeout to 30 seconds
 };
