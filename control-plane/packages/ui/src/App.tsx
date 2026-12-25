@@ -10,6 +10,8 @@ import { PoliciesPage } from './pages/PoliciesPage';
 import { ModelPricesPage } from './pages/ModelPricesPage';
 import { EnforcementsPage } from './pages/EnforcementsPage';
 import { RollbackPage } from './pages/RollbackPage';
+import { OrganizationsPage } from './pages/OrganizationsPage';
+import { WorkspacesPage } from './pages/WorkspacesPage';
 
 function ProtectedLayout() {
   const { token, loading, auth } = useAuth();
@@ -26,6 +28,8 @@ export function AppRoutes() {
       <Route path="/login" element={<LoginPage />} />
       <Route element={<ProtectedLayout />}>
         <Route path="/overview" element={<OverviewPage />} />
+        <Route path="/organizations" element={<OrganizationsPage />} />
+        <Route path="/workspaces" element={<WorkspacesPage />} />
         <Route path="/providers" element={<ProvidersPage />} />
         <Route path="/configs" element={<ConfigsPage />} />
         <Route path="/api-keys" element={<ApiKeysPage />} />
