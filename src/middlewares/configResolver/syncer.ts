@@ -182,14 +182,25 @@ export class WorkspaceSyncer {
     return true;
   }
 
+  private evictWorkspace(workspaceId: string) {
+    this.snapshots.delete(workspaceId);
+    for (const [hash, info] of Array.from(this.keyMap.entries())) {
+      if (info.workspaceId === workspaceId) this.keyMap.delete(hash);
+    }
+  }
+
   async ensureFresh(workspaceId: string, ctx: SyncContext): Promise<void> {
     const snapshot = this.snapshots.get(workspaceId);
     if (!snapshot) return;
     if (this.now() - snapshot.lastCheckedAt < this.opts.pollIntervalMs) return;
     try {
       const releases = await this.opts.client.fetchReleases(ctx, [workspaceId]);
-      const remote = releases[workspaceId];
-      if (typeof remote === 'number' && remote > snapshot.release) {
+      const remote = releases[workspaceId] as number | undefined;
+      if (remote === undefined || remote === null) {
+        this.evictWorkspace(workspaceId);
+        return;
+      }
+      if (remote > snapshot.release) {
         await this.applyRelease(workspaceId, remote, ctx);
       } else {
         snapshot.lastCheckedAt = this.now();
@@ -213,8 +224,12 @@ export class WorkspaceSyncer {
       for (const ws of due) {
         const snap = this.snapshots.get(ws);
         if (!snap) continue;
-        const remote = releases[ws];
-        if (typeof remote === 'number' && remote > snap.release) {
+        const remote = releases[ws] as number | undefined;
+        if (remote === undefined || remote === null) {
+          this.evictWorkspace(ws);
+          continue;
+        }
+        if (remote > snap.release) {
           await this.applyRelease(ws, remote, ctx);
         } else {
           snap.lastCheckedAt = this.now();

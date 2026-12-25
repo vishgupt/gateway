@@ -112,4 +112,41 @@ describe('WorkspaceSyncer', () => {
     await syncer.ensureFresh('ws-1', ctx);
     expect(syncer.getSnapshot('ws-1')?.release).toBe(1);
   });
+
+  it('evicts snapshot and key mapping when workspace is deleted', async () => {
+    let now = 0;
+    const client = makeClient();
+    const syncer = new WorkspaceSyncer({
+      client,
+      store: createArtifactStore(),
+      pollIntervalMs: 100,
+      now: () => now,
+    });
+    await syncer.seedFromBootstrap(
+      {
+        workspaceId: 'ws-del',
+        release: 1,
+        keyId: 'key-del',
+        manifest: {
+          workspaceId: 'ws-del',
+          release: 1,
+          configs: {},
+          keys: { 'key-del': 1 },
+          enforcements: null,
+        },
+        artifacts: {},
+      },
+      'hash-del'
+    );
+    expect(syncer.getKeyInfo('hash-del')).toEqual({
+      workspaceId: 'ws-del',
+      keyId: 'key-del',
+    });
+
+    now = 500;
+    client.fetchReleases.mockResolvedValueOnce({});
+    await syncer.ensureFresh('ws-del', ctx);
+    expect(syncer.getSnapshot('ws-del')).toBeNull();
+    expect(syncer.getKeyInfo('hash-del')).toBeUndefined();
+  });
 });
