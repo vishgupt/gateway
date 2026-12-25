@@ -51,12 +51,13 @@ function verifyHs256(token: string, secret: string): Record<string, any> {
 
 export async function signAdminToken(
   claims: AdminClaims,
-  overrideSecret?: string
+  overrideSecret?: string,
+  ttlSeconds: number = 3600
 ): Promise<string> {
   const secret = overrideSecret ?? process.env.ADMIN_JWT_SECRET;
   if (!secret) throw new Error('ADMIN_JWT_SECRET is not set');
   const now = Math.floor(Date.now() / 1000);
-  return signHs256({ ...claims, iat: now, exp: now + 3600 }, secret);
+  return signHs256({ ...claims, iat: now, exp: now + ttlSeconds }, secret);
 }
 
 export async function adminAuthMiddleware(c: Context<AdminEnv>, next: any) {

@@ -14,6 +14,7 @@ import { createWorkspaceRepo } from './repositories/workspaces';
 import { enforcementRoutes } from './routes/enforcements';
 import { rollbackRoutes } from './routes/rollback';
 import { ArtifactStore } from '@gateway/control-schema';
+import { loginHandler } from './routes/auth';
 
 export interface AdminAppDeps {
   pool: {
@@ -29,6 +30,8 @@ export function createAdminApp(deps: AdminAppDeps): Hono<AdminEnv> {
   const configs = createConfigRepo(deps.pool);
 
   app.get('/health', (c) => c.json({ ok: true }));
+
+  app.post('/v1/admin/auth/login', loginHandler(deps.pool));
 
   app.use('/v1/admin/*', adminAuthMiddleware);
 
