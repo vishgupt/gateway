@@ -1,2 +1,10 @@
 .toml
 docs
+node_modules
+**/node_modules
+build
+control-plane/packages/ui/dist
+.git
+.worktrees
+.DS_Store
+.wrangler

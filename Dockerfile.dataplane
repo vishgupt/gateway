@@ -1,0 +1,37 @@
+FROM node:20-alpine AS build
+
+WORKDIR /app
+
+RUN apk upgrade --no-cache && npm install -g npm@10.9.2
+
+COPY package*.json ./
+COPY patches ./
+COPY control-plane/packages/schema/package.json ./control-plane/packages/schema/package.json
+COPY control-plane/packages/admin-api/package.json ./control-plane/packages/admin-api/package.json
+COPY control-plane/packages/config-service/package.json ./control-plane/packages/config-service/package.json
+COPY control-plane/packages/ui/package.json ./control-plane/packages/ui/package.json
+
+RUN npm install
+
+COPY . .
+
+RUN npm run build \
+ && rm -rf node_modules \
+ && npm install --omit=dev
+
+FROM node:20-alpine
+
+RUN apk upgrade --no-cache && npm install -g npm@10.9.2
+
+WORKDIR /app
+
+COPY --from=build /app/build /app/build
+COPY --from=build /app/node_modules /app/node_modules
+COPY --from=build /app/package.json /app/package.json
+COPY --from=build /app/patches /app/patches
+
+ENV PORT=8787
+EXPOSE 8787
+
+ENTRYPOINT ["node", "build/start-server.js"]
+CMD ["--headless"]
