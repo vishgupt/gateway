@@ -1,6 +1,10 @@
 import { Hono } from 'hono';
 import { ArtifactStore, artifactRefId } from '@gateway/control-schema';
 import { resolveBootstrap } from './bootstrap';
+import {
+  getArtifactWithFallback,
+  getManifestWithFallback,
+} from './artifactFallback';
 
 export interface ConfigServiceDeps {
   pool: { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> };
@@ -49,7 +53,12 @@ export function createConfigServiceApp(deps: ConfigServiceDeps): Hono {
     if (!authorized(c)) return c.json({ error: 'unauthorized' }, 401);
     const ws = c.req.param('ws');
     const release = Number(c.req.param('release'));
-    const manifest = await deps.store.getManifest(ws, release);
+    const manifest = await getManifestWithFallback(
+      deps.store,
+      (sql, params) => deps.pool.query(sql, params),
+      ws,
+      release
+    );
     if (!manifest) return c.json({ error: 'manifest_not_found' }, 404);
     return c.json({ data: manifest });
   });
@@ -61,7 +70,10 @@ export function createConfigServiceApp(deps: ConfigServiceDeps): Hono {
       body.refs ?? [];
     const data: Record<string, any> = {};
     for (const ref of refs) {
-      const artifact = await deps.store.getArtifact(
+      const artifact = await getArtifactWithFallback(
+        deps.store,
+        (sql, params) => deps.pool.query(sql, params),
+        body.workspaceId,
         ref.type as any,
         ref.id,
         ref.version

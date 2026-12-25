@@ -1,5 +1,9 @@
 import { createHash } from 'crypto';
 import { ArtifactStore } from '@gateway/control-schema';
+import {
+  getArtifactWithFallback,
+  getManifestWithFallback,
+} from './artifactFallback';
 
 export interface BootstrapDeps {
   query: (sql: string, params?: any[]) => Promise<{ rows: any[] }>;
@@ -74,7 +78,12 @@ export async function resolveBootstrap(
   if (!relRes.rows[0]) return { status: 404, error: 'workspace_not_found' };
   const release = Number(relRes.rows[0].release);
 
-  const manifest = await deps.store.getManifest(workspaceId, release);
+  const manifest = await getManifestWithFallback(
+    deps.store,
+    deps.query,
+    workspaceId,
+    release
+  );
   if (!manifest) return { status: 404, error: 'manifest_not_found' };
 
   const artifacts: {
@@ -89,7 +98,14 @@ export async function resolveBootstrap(
     keyId = keyRow.id;
     const kv = manifest.keys[keyRow.id];
     if (kv !== undefined) {
-      artifacts.key = await deps.store.getArtifact('key', keyRow.id, kv);
+      artifacts.key = await getArtifactWithFallback(
+        deps.store,
+        deps.query,
+        workspaceId,
+        'key',
+        keyRow.id,
+        kv
+      );
     }
   }
 
@@ -97,12 +113,22 @@ export async function resolveBootstrap(
   if (configId) {
     const cv = manifest.configs[configId];
     if (cv === undefined) return { status: 404, error: 'config_not_found' };
-    artifacts.config = await deps.store.getArtifact('cfg', configId, cv);
+    artifacts.config = await getArtifactWithFallback(
+      deps.store,
+      deps.query,
+      workspaceId,
+      'cfg',
+      configId,
+      cv
+    );
     if (!artifacts.config) return { status: 404, error: 'artifact_not_found' };
   }
 
   if (manifest.enforcements !== null && manifest.enforcements !== undefined) {
-    artifacts.enforcements = await deps.store.getArtifact(
+    artifacts.enforcements = await getArtifactWithFallback(
+      deps.store,
+      deps.query,
+      workspaceId,
       'enf',
       workspaceId,
       manifest.enforcements
@@ -110,7 +136,10 @@ export async function resolveBootstrap(
   }
 
   if (manifest.prices !== null && manifest.prices !== undefined) {
-    artifacts.prices = await deps.store.getArtifact(
+    artifacts.prices = await getArtifactWithFallback(
+      deps.store,
+      deps.query,
+      workspaceId,
       'price',
       workspaceId,
       manifest.prices
