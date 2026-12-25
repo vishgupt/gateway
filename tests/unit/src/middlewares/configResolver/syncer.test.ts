@@ -59,16 +59,28 @@ describe('WorkspaceSyncer', () => {
       configs: { 'cfg-1': 2 },
       keys: {},
       enforcements: null,
+      prices: 2,
     });
     client.fetchArtifactsBatch.mockResolvedValueOnce({
       'cfg:cfg-1:2': {
         configId: 'cfg-1',
         config: { provider: 'openai', apiKey: 'new' },
       },
+      'price:ws-1:2': {
+        prices: [
+          {
+            provider: 'openai',
+            model: 'gpt-4o',
+            inputCostPerMillion: 1,
+            outputCostPerMillion: 2,
+          },
+        ],
+      },
     });
     await syncer.ensureFresh('ws-1', ctx);
     expect(client.fetchArtifactsBatch).toHaveBeenCalledWith(ctx, 'ws-1', [
       { type: 'cfg', id: 'cfg-1', version: 2 },
+      { type: 'price', id: 'ws-1', version: 2 },
     ]);
     const snap = syncer.getSnapshot('ws-1');
     expect(snap?.release).toBe(2);

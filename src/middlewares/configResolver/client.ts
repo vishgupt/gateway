@@ -4,7 +4,7 @@ export interface SyncContext {
 }
 
 export interface ArtifactRef {
-  type: 'cfg' | 'key' | 'enf';
+  type: 'cfg' | 'key' | 'enf' | 'price';
   id: string;
   version: number;
 }
@@ -18,9 +18,15 @@ export interface BootstrapResponseData {
     configs: Record<string, number>;
     keys: Record<string, number>;
     enforcements: number | null;
+    prices?: number | null;
   };
   keyId?: string;
-  artifacts: { key?: any; config?: any; enforcements?: any };
+  artifacts: {
+    key?: any;
+    config?: any;
+    enforcements?: any;
+    prices?: any;
+  };
 }
 
 export interface ConfigSyncClient {

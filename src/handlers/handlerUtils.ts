@@ -303,6 +303,15 @@ export async function tryPost(
     method,
     currentIndex as number
   );
+  const overrideModel = (providerOption.overrideParams as any)?.model;
+  const bodyModel =
+    typeof (requestBody as any)?.model === 'string'
+      ? (requestBody as any).model
+      : undefined;
+  c.set('policyUsageMeta', {
+    provider: providerOption.provider,
+    model: overrideModel ?? bodyModel,
+  });
   const hooksService = new HooksService(requestContext);
   const providerContext = new ProviderContext(requestContext.provider);
   const logsService = new LogsService(c);

@@ -23,7 +23,10 @@ function makeApp(pollIntervalMs = 60000) {
   const resolver = createConfigResolver({ pollIntervalMs });
   app.use('/v1/*', resolver);
   app.post('/v1/test', (c) =>
-    c.json({ resolved: (c as any).get('resolvedConfig') ?? null })
+    c.json({
+      resolved: (c as any).get('resolvedConfig') ?? null,
+      policy: (c as any).get('policyContext') ?? null,
+    })
   );
   return app;
 }
@@ -59,12 +62,39 @@ describe('configResolver (version-based)', () => {
           configs: { 'cfg-1': 1 },
           keys: { 'key-1': 1 },
           enforcements: null,
+          prices: 1,
         },
         artifacts: {
-          key: { keyId: 'key-1', status: 'active', defaultConfigId: 'cfg-1' },
+          key: {
+            keyId: 'key-1',
+            status: 'active',
+            defaultConfigId: 'cfg-1',
+            policies: {
+              rules: [
+                {
+                  ruleId: 'r1',
+                  policyId: 'p1',
+                  scope: 'key',
+                  metric: 'requests',
+                  window: 'minute',
+                  limit: 5,
+                },
+              ],
+            },
+          },
           config: {
             configId: 'cfg-1',
             config: { provider: 'openai', apiKey: 'sk' },
+          },
+          prices: {
+            prices: [
+              {
+                provider: 'openai',
+                model: 'gpt-4o',
+                inputCostPerMillion: 1,
+                outputCostPerMillion: 2,
+              },
+            ],
           },
         },
       },
@@ -75,10 +105,56 @@ describe('configResolver (version-based)', () => {
       headers: { 'x-portkey-api-key': 'pk_test' },
     });
     expect(res.status).toBe(200);
-    expect(((await res.json()) as any).resolved).toEqual({
+    const body = (await res.json()) as any;
+    expect(body.resolved).toEqual({
       provider: 'openai',
       apiKey: 'sk',
     });
+    expect(body.policy.rules[0].ruleId).toBe('r1');
+    expect(body.policy.prices[0].model).toBe('gpt-4o');
+  });
+
+  it('uses workspace policy rules for config-id-only requests', async () => {
+    mockedClient.bootstrap.mockResolvedValueOnce({
+      status: 200,
+      data: {
+        workspaceId: 'ws-3',
+        release: 1,
+        manifest: {
+          workspaceId: 'ws-3',
+          release: 1,
+          configs: { 'cfg-3': 1 },
+          keys: {},
+          enforcements: 1,
+          prices: null,
+        },
+        artifacts: {
+          config: { configId: 'cfg-3', config: { provider: 'openai' } },
+          enforcements: {
+            policies: {
+              rules: [
+                {
+                  ruleId: 'r-ws',
+                  policyId: 'p-ws',
+                  scope: 'workspace',
+                  metric: 'cost_usd',
+                  window: 'day',
+                  limit: 10,
+                },
+              ],
+            },
+          },
+        },
+      },
+    });
+    const app = makeApp();
+    const res = await app.request('/v1/test', {
+      method: 'POST',
+      headers: { 'x-portkey-config': 'cfg-3' },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.policy.rules[0].scope).toBe('workspace');
   });
 
   it('rejects revoked key after release refresh', async () => {

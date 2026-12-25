@@ -140,6 +140,38 @@ export function createConfigResolver(options: ResolverOptions = {}) {
       if (!configArtifact) {
         return c.json({ status: 'failure', error: 'artifact_not_found' }, 503);
       }
+
+      let rules: any[] = [];
+      if (keyArtifact?.policies?.rules) {
+        rules = keyArtifact.policies.rules;
+      } else if (
+        snapshot.manifest.enforcements !== null &&
+        snapshot.manifest.enforcements !== undefined
+      ) {
+        const enf = await store.get(
+          artifactKey('enf', workspaceId, snapshot.manifest.enforcements)
+        );
+        rules = enf?.policies?.rules ?? [];
+      }
+
+      let prices: any[] = [];
+      if (
+        snapshot.manifest.prices !== null &&
+        snapshot.manifest.prices !== undefined
+      ) {
+        const priceArtifact = await store.get(
+          artifactKey('price', workspaceId, snapshot.manifest.prices)
+        );
+        prices = priceArtifact?.prices ?? [];
+      }
+
+      c.set('policyContext', {
+        workspaceId,
+        ...(keyInfo?.keyId ? { keyId: keyInfo.keyId } : {}),
+        rules,
+        prices,
+      });
+
       c.set('resolvedConfig', configArtifact.config);
       c.set('configEnvelope', configArtifact);
       return next();

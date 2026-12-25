@@ -15,6 +15,7 @@ export interface Snapshot {
     configs: Record<string, number>;
     keys: Record<string, number>;
     enforcements: number | null;
+    prices?: number | null;
   };
   lastCheckedAt: number;
 }
@@ -80,6 +81,16 @@ export class WorkspaceSyncer {
         data.artifacts.enforcements
       );
     }
+    if (
+      data.artifacts.prices &&
+      data.manifest.prices !== null &&
+      data.manifest.prices !== undefined
+    ) {
+      await this.opts.store.set(
+        artifactKey('price', data.workspaceId, data.manifest.prices),
+        data.artifacts.prices
+      );
+    }
     this.snapshots.set(data.workspaceId, {
       release: data.release,
       manifest: data.manifest,
@@ -106,6 +117,13 @@ export class WorkspaceSyncer {
         type: 'enf',
         id: manifest.workspaceId,
         version: manifest.enforcements,
+      });
+    }
+    if (manifest.prices !== null && manifest.prices !== undefined) {
+      refs.push({
+        type: 'price',
+        id: manifest.workspaceId,
+        version: manifest.prices,
       });
     }
     return refs;
