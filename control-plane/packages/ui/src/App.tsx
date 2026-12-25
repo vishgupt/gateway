@@ -4,6 +4,8 @@ import { AuthProvider, useAuth } from './lib/auth';
 import { Layout } from './components/Layout';
 import { LoginPage } from './pages/LoginPage';
 import { OverviewPage } from './pages/OverviewPage';
+import { ProvidersPage } from './pages/ProvidersPage';
+import { ConfigsPage } from './pages/ConfigsPage';
 
 function Protected({ children }: { children: ReactNode }) {
   const { token, loading } = useAuth();
@@ -26,6 +28,8 @@ export function AppRoutes() {
         }
       >
         <Route path="/overview" element={<OverviewPage />} />
+        <Route path="/providers" element={<ProvidersPage />} />
+        <Route path="/configs" element={<ConfigsPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/overview" replace />} />
     </Routes>
