@@ -43,6 +43,8 @@ describe('LoginPage', () => {
           },
         };
       }
+      if (url === '/v1/admin/organizations') return { body: { data: [] } };
+      if (url === '/v1/admin/workspaces') return { body: { data: [] } };
       throw new Error(`unexpected ${url}`);
     });
     renderLogin();
