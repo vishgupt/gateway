@@ -16,6 +16,7 @@ describe('resolveBootstrap', () => {
       configs: { 'cfg-1': 2 },
       keys: { 'key-1': 2 },
       enforcements: null,
+      prices: null,
     });
     await store.putArtifact('key', 'key-1', 2, {
       keyId: 'key-1',

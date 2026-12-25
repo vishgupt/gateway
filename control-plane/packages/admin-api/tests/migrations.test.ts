@@ -19,6 +19,10 @@ describe('migrations', () => {
           'api_keys',
           'release_manifests',
           'publish_jobs',
+          'policies',
+          'policy_rules',
+          'policy_bindings',
+          'model_prices',
         ])
       );
       const cols = await client.query(

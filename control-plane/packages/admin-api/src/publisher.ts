@@ -78,6 +78,7 @@ export async function publishWorkspace(
       configs: {},
       keys: {},
       enforcements: null,
+      prices: null,
     };
     manifest.workspaceId = workspaceId;
     manifest.release = release;

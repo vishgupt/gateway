@@ -1,9 +1,22 @@
-export type ArtifactType = 'cfg' | 'key' | 'enf';
+export type ArtifactType = 'cfg' | 'key' | 'enf' | 'price';
 
 export interface ArtifactRef {
   type: ArtifactType;
   id: string;
   version: number;
+}
+
+export interface CompiledPolicyRule {
+  ruleId: string;
+  policyId: string;
+  scope: 'key' | 'workspace';
+  metric: 'requests' | 'tokens' | 'cost_usd';
+  window: 'minute' | 'day' | 'month';
+  limit: number;
+}
+
+export interface CompiledPolicies {
+  rules: CompiledPolicyRule[];
 }
 
 export interface ConfigArtifact {
@@ -23,7 +36,7 @@ export interface KeyArtifact {
   scopes: string[];
   defaultConfigId: string | null;
   expiresAt: string | null;
-  policies: { rateLimits: any[]; usageLimits: any[] };
+  policies: CompiledPolicies;
 }
 
 export interface EnforcementsArtifact {
@@ -31,6 +44,19 @@ export interface EnforcementsArtifact {
   workspaceId: string;
   artifactVersion: number;
   enforcements: Record<string, any>;
+  policies: CompiledPolicies;
+}
+
+export interface PriceArtifact {
+  schemaVersion: 1;
+  workspaceId: string;
+  artifactVersion: number;
+  prices: Array<{
+    provider: string;
+    model: string;
+    inputCostPerMillion: number;
+    outputCostPerMillion: number;
+  }>;
 }
 
 export interface WorkspaceManifest {
@@ -39,6 +65,7 @@ export interface WorkspaceManifest {
   configs: Record<string, number>;
   keys: Record<string, number>;
   enforcements: number | null;
+  prices: number | null;
 }
 
 export function artifactRedisKey(

@@ -49,6 +49,7 @@ describe('config service endpoints', () => {
       configs: {},
       keys: {},
       enforcements: null,
+      prices: null,
     });
     await store.putArtifact('cfg', 'cfg-1', 2, {
       configId: 'cfg-1',
