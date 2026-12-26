@@ -6,8 +6,6 @@ adminApi:
 configService:
   host: 0.0.0.0
   port: 8791
-publishWorker:
-  pollIntervalMs: 1000
 dataPlane:
   host: data-plane
   port: 8787

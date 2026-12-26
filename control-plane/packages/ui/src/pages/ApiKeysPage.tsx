@@ -122,7 +122,7 @@ export function ApiKeysPage() {
     <div>
       <PageHeader
         title="API Keys"
-        description="Keys used by applications to authenticate to the gateway."
+        description="Draft API keys. They become usable after the workspace is deployed."
         icon={<KeyRound size={18} />}
         action={
           <Button onClick={() => openModal(null)}>

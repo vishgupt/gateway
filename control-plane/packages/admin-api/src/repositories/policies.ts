@@ -1,5 +1,5 @@
 import { effectivePolicyRules } from '@gateway/control-schema';
-import { enqueuePublishJob } from './publishJobs';
+import { bumpDraftRevision } from './draftRevision';
 
 export interface PolicyRecord {
   id: string;
@@ -103,12 +103,7 @@ export function createPolicyRepo(pool: {
             input.status ?? 'active',
           ]
         );
-        const policyId = res.rows[0].id;
-        await enqueuePublishJob(client, {
-          workspaceId,
-          entityType: 'policy',
-          entityId: policyId,
-        });
+        await bumpDraftRevision(client, workspaceId);
         await client.query('COMMIT');
         return toRecord(res.rows[0]);
       } catch (err) {
@@ -168,11 +163,7 @@ export function createPolicyRepo(pool: {
             input.status ?? existing.status,
           ]
         );
-        await enqueuePublishJob(client, {
-          workspaceId,
-          entityType: 'policy',
-          entityId: id,
-        });
+        await bumpDraftRevision(client, workspaceId);
         await client.query('COMMIT');
         return toRecord(updated.rows[0]);
       } catch (err) {
@@ -195,11 +186,7 @@ export function createPolicyRepo(pool: {
           await client.query('ROLLBACK');
           return false;
         }
-        await enqueuePublishJob(client, {
-          workspaceId,
-          entityType: 'policy',
-          entityId: id,
-        });
+        await bumpDraftRevision(client, workspaceId);
         await client.query('COMMIT');
         return true;
       } catch (err) {

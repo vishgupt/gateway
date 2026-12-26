@@ -157,7 +157,7 @@ export function GatewaySettingsPage() {
     <div>
       <PageHeader
         title="Gateway Settings"
-        description="Organization defaults with per-workspace overrides for runtime controls."
+        description="Organization defaults with per-workspace overrides. Changes apply on the next deployment."
         icon={<SlidersHorizontal size={18} />}
       />
       <ErrorBanner message={error ?? actionError} />
@@ -263,7 +263,7 @@ export function GatewaySettingsPage() {
               </h2>
               <p className="mt-1 text-sm text-slate-500">
                 Only fields set here replace organization defaults for this
-                workspace.
+                workspace. Saved as draft until deployed.
               </p>
               <form onSubmit={onSaveWorkspace} className="mt-5 space-y-4">
                 <Field label="Gateway lockout override">

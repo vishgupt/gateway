@@ -9,7 +9,7 @@ import { createRoutingConfigRepo } from '../../admin-api/src/repositories/routin
 import { createApiKeyRepo } from '../../admin-api/src/repositories/apiKeys';
 import { createPolicyRepo } from '../../admin-api/src/repositories/policies';
 import { createModelPriceRepo } from '../../admin-api/src/repositories/modelPrices';
-import { publishPendingOnce } from '../../admin-api/src/publisher';
+import { deployWorkspace } from '../../admin-api/src/deployments';
 import { createTestDb, truncateAll } from '../../admin-api/tests/helpers/db';
 
 const DB_URL = process.env.TEST_DATABASE_URL;
@@ -75,7 +75,7 @@ describe('policies end-to-end', () => {
       input_cost_per_million: 2.5,
       output_cost_per_million: 10,
     });
-    await publishPendingOnce({ pool, store });
+    expect((await deployWorkspace({ pool, store }, wsId)).ok).toBe(true);
 
     const app = createConfigServiceApp({ pool, store, token: 'secret' });
     const res = await app.request('/internal/bootstrap', {

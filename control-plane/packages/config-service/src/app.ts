@@ -41,7 +41,10 @@ export function createConfigServiceApp(deps: ConfigServiceDeps): Hono {
     const body = (await c.req.json().catch(() => ({}))) as any;
     const ids: string[] = body.workspaceIds ?? [];
     const res = await deps.pool.query(
-      'SELECT id, release FROM workspaces WHERE id = ANY($1::uuid[])',
+      `SELECT w.id, COALESCE(d.version, 0) AS release
+       FROM workspaces w
+       LEFT JOIN workspace_deployments d ON d.id = w.active_deployment_id
+       WHERE w.id = ANY($1::uuid[])`,
       [ids]
     );
     const data: Record<string, number> = {};

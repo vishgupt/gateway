@@ -2,7 +2,9 @@ import type {
   ApiKeyRecord,
   Claims,
   RoutingConfigRecord,
-  RoutingConfigVersion,
+  Guardrail,
+  DeploymentSummary,
+  DeploymentStatus,
   GatewaySettings,
   GatewaySettingsContext,
   MeResponse,
@@ -70,6 +72,9 @@ async function request<T>(
     const message =
       payload?.error ?? payload?.message ?? `Request failed (${res.status})`;
     throw new ApiError(res.status, String(message), payload?.issues);
+  }
+  if (method !== 'GET' && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('gateway:admin-mutation'));
   }
   return (payload?.data ?? payload) as T;
 }
@@ -142,16 +147,24 @@ export const api = {
         'DELETE',
         `/v1/admin/routing-configs/${id}`
       ),
-    versions: (id: string) =>
-      request<RoutingConfigVersion[]>(
-        'GET',
-        `/v1/admin/routing-configs/${id}/versions`
-      ),
-    activate: (id: string, versionId: string) =>
-      request<RoutingConfigRecord>(
-        'POST',
-        `/v1/admin/routing-configs/${id}/versions/${versionId}/activate`
-      ),
+  },
+
+  guardrails: {
+    list: () => request<Guardrail[]>('GET', '/v1/admin/guardrails'),
+    create: (input: any) =>
+      request<Guardrail>('POST', '/v1/admin/guardrails', input),
+    update: (id: string, input: any) =>
+      request<Guardrail>('PATCH', `/v1/admin/guardrails/${id}`, input),
+    remove: (id: string) =>
+      request<{ deleted: boolean }>('DELETE', `/v1/admin/guardrails/${id}`),
+  },
+
+  deployments: {
+    list: () => request<DeploymentSummary[]>('GET', '/v1/admin/deployments'),
+    status: () =>
+      request<DeploymentStatus>('GET', '/v1/admin/deployments/status'),
+    create: (input: { expectedDraftRevision?: number; note?: string }) =>
+      request<DeploymentSummary>('POST', '/v1/admin/deployments', input),
   },
 
   apiKeys: {

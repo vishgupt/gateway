@@ -1,5 +1,5 @@
 import { randomBytes, createHash } from 'crypto';
-import { enqueuePublishJob } from './publishJobs';
+import { bumpDraftRevision } from './draftRevision';
 
 export interface ApiKeyRecord {
   id: string;
@@ -53,11 +53,7 @@ export function createApiKeyRepo(pool: {
           input.expires_at ?? null,
         ]
       );
-      await enqueuePublishJob(pool, {
-        workspaceId,
-        entityType: 'apikey',
-        entityId: res.rows[0].id,
-      });
+      await bumpDraftRevision(pool, workspaceId);
       return { record: toRecord(res.rows[0]), plaintextKey: key };
     },
 
@@ -109,11 +105,7 @@ export function createApiKeyRepo(pool: {
         ]
       );
       if (res.rows[0]) {
-        await enqueuePublishJob(pool, {
-          workspaceId,
-          entityType: 'apikey',
-          entityId: id,
-        });
+        await bumpDraftRevision(pool, workspaceId);
         return toRecord(res.rows[0]);
       }
       return null;
@@ -127,11 +119,7 @@ export function createApiKeyRepo(pool: {
         [workspaceId, id, hashApiKey(key), key.slice(0, 8)]
       );
       if (!res.rows[0]) return null;
-      await enqueuePublishJob(pool, {
-        workspaceId,
-        entityType: 'apikey',
-        entityId: id,
-      });
+      await bumpDraftRevision(pool, workspaceId);
       return { record: toRecord(res.rows[0]), plaintextKey: key };
     },
 
@@ -140,13 +128,7 @@ export function createApiKeyRepo(pool: {
         'DELETE FROM api_keys WHERE workspace_id = $1 AND id = $2 RETURNING id',
         [workspaceId, id]
       );
-      if (res.rowCount > 0) {
-        await enqueuePublishJob(pool, {
-          workspaceId,
-          entityType: 'apikey',
-          entityId: id,
-        });
-      }
+      if (res.rowCount > 0) await bumpDraftRevision(pool, workspaceId);
       return res.rowCount > 0;
     },
   };

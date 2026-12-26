@@ -20,6 +20,7 @@ export function OverviewPage() {
       api.apiKeys.list(),
       api.policies.list(),
       api.modelPrices.list(),
+      api.guardrails.list(),
     ])
   );
 
@@ -55,6 +56,12 @@ export function OverviewPage() {
           to: '/model-prices',
           icon: CircleDollarSign,
         },
+        {
+          label: 'Guardrails',
+          value: data[5].length,
+          to: '/guardrails',
+          icon: ShieldCheck,
+        },
       ]
     : [];
 
@@ -69,7 +76,7 @@ export function OverviewPage() {
       {loading ? (
         <LoadingState />
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           {counts.map((c) => {
             const Icon = c.icon;
             return (

@@ -32,7 +32,6 @@ describe('policies and model price repositories', () => {
   it('creates, updates and deletes flat policies and enqueues jobs', async () => {
     if (!DB_URL) return;
     const policies = createPolicyRepo(pool);
-    await pool.query('DELETE FROM publish_jobs');
 
     const created = await policies.create(wsId, {
       name: 'default',
@@ -46,11 +45,6 @@ describe('policies and model price repositories', () => {
     expect(created.limit_amount).toBe(10);
     expect(created.conditions).toEqual([]);
     expect(created.status).toBe('active');
-
-    const jobs = await pool.query(
-      "SELECT * FROM publish_jobs WHERE entity_type = 'policy'"
-    );
-    expect(jobs.rows.length).toBe(1);
 
     const updated = await policies.update(wsId, created.id, {
       limit_amount: 5,
@@ -77,7 +71,6 @@ describe('policies and model price repositories', () => {
       "INSERT INTO workspaces (org_id, name) VALUES ($1, 'w2')",
       [orgId]
     );
-    await pool.query('DELETE FROM publish_jobs');
 
     const p = await prices.upsert({
       provider: 'openai',
@@ -87,11 +80,6 @@ describe('policies and model price repositories', () => {
     });
     expect(p.provider).toBe('openai');
     expect(p.input_cost_per_million).toBe(2.5);
-
-    const jobs = await pool.query(
-      "SELECT * FROM publish_jobs WHERE entity_type = 'price'"
-    );
-    expect(jobs.rows.length).toBe(2);
 
     const updated = await prices.update(p.id, {
       input_cost_per_million: 3,

@@ -111,10 +111,5 @@ describe('gateway settings routes', () => {
       debug_log: true,
       cache_ttl_ms: 1000,
     });
-
-    const jobs = await pool.query(
-      "SELECT * FROM publish_jobs WHERE entity_type = 'gateway_settings'"
-    );
-    expect(jobs.rows.length).toBe(2);
   });
 });

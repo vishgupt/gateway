@@ -7,7 +7,7 @@ import { createConfigServiceApp } from '../src/app';
 import { createProviderRepo } from '../../admin-api/src/repositories/providers';
 import { createRoutingConfigRepo } from '../../admin-api/src/repositories/routingConfigs';
 import { createApiKeyRepo } from '../../admin-api/src/repositories/apiKeys';
-import { publishPendingOnce } from '../../admin-api/src/publisher';
+import { deployWorkspace } from '../../admin-api/src/deployments';
 import { createTestDb, truncateAll } from '../../admin-api/tests/helpers/db';
 
 const DB_URL = process.env.TEST_DATABASE_URL;
@@ -57,7 +57,7 @@ describe('config sync end-to-end', () => {
       name: 'default',
       default_routing_config_id: config.id,
     });
-    await publishPendingOnce({ pool, store });
+    expect((await deployWorkspace({ pool, store }, wsId)).ok).toBe(true);
 
     const app = createConfigServiceApp({ pool, store, token: 'secret' });
     const authHeaders = {
@@ -79,7 +79,7 @@ describe('config sync end-to-end', () => {
     await providers.update(wsId, provider.id, {
       credentials: { api_key: 'sk-2' },
     });
-    await publishPendingOnce({ pool, store });
+    expect((await deployWorkspace({ pool, store }, wsId)).ok).toBe(true);
 
     const rel = await app.request('/internal/releases', {
       method: 'POST',

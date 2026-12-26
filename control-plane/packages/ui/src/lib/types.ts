@@ -19,18 +19,36 @@ export interface RoutingConfigRecord {
   workspace_id: string;
   slug: string;
   name: string | null;
-  current_version_id: string | null;
-  current_version_no: number | null;
-  config: Record<string, any> | null;
+  config: Record<string, any>;
   is_default: boolean;
 }
 
-export interface RoutingConfigVersion {
+export interface Guardrail {
   id: string;
-  routing_config_id: string;
-  version_no: number;
-  config: Record<string, any>;
-  published_at: string;
+  workspace_id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  checks: any[];
+  actions: Record<string, any>;
+  status: 'active' | 'archived';
+}
+
+export interface DeploymentSummary {
+  id: string;
+  version: number;
+  status: 'pending' | 'active' | 'superseded' | 'failed' | string;
+  draftRevision: number;
+  note: string | null;
+  error: string | null;
+  createdAt: string;
+  activatedAt: string | null;
+}
+
+export interface DeploymentStatus {
+  active: DeploymentSummary | null;
+  draftRevision: number;
+  pendingChanges: boolean;
 }
 
 export interface ApiKeyRecord {

@@ -9,7 +9,7 @@ import { createConfigServiceApp } from '../../control-plane/packages/config-serv
 import { createProviderRepo } from '../../control-plane/packages/admin-api/src/repositories/providers';
 import { createRoutingConfigRepo } from '../../control-plane/packages/admin-api/src/repositories/routingConfigs';
 import { createApiKeyRepo } from '../../control-plane/packages/admin-api/src/repositories/apiKeys';
-import { publishPendingOnce } from '../../control-plane/packages/admin-api/src/publisher';
+import { deployWorkspace } from '../../control-plane/packages/admin-api/src/deployments';
 import {
   createTestDb,
   truncateAll,
@@ -66,7 +66,7 @@ describe('config sync over HTTP', () => {
       name: 'default',
       default_routing_config_id: config.id,
     });
-    await publishPendingOnce({ pool, store });
+    expect((await deployWorkspace({ pool, store }, wsId)).ok).toBe(true);
 
     const configServiceApp = createConfigServiceApp({
       pool,
@@ -107,7 +107,7 @@ describe('config sync over HTTP', () => {
     await providers.update(wsId, provider.id, {
       credentials: { api_key: 'sk-2' },
     });
-    await publishPendingOnce({ pool, store });
+    expect((await deployWorkspace({ pool, store }, wsId)).ok).toBe(true);
 
     const second = await gatewayApp.request('/v1/test', {
       method: 'POST',

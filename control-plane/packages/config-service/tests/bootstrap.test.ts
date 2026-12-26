@@ -8,7 +8,7 @@ import { createHash } from 'crypto';
 const hash = (k: string) => createHash('sha256').update(k).digest('hex');
 
 describe('resolveBootstrap', () => {
-  it('returns key + default config artifacts', async () => {
+  it('returns key + default routing config artifacts from deployment', async () => {
     const store = createArtifactStore(createMemoryKeyValue());
     await store.putManifest('ws-1', 2, {
       workspaceId: 'ws-1',
@@ -29,21 +29,11 @@ describe('resolveBootstrap', () => {
     });
 
     const query = async (sql: string, params?: any[]) => {
-      if (sql.includes('FROM api_keys')) {
+      if (sql.includes("source_snapshot->'api_keys'")) {
         expect(params?.[0]).toBe(hash('pk_test'));
         return {
-          rows: [
-            {
-              id: 'key-1',
-              workspace_id: 'ws-1',
-              default_routing_config_id: 'cfg-1',
-              status: 'active',
-            },
-          ],
+          rows: [{ workspace_id: 'ws-1', version: 2, key_id: 'key-1' }],
         };
-      }
-      if (sql.includes('FROM workspaces')) {
-        return { rows: [{ release: 2 }] };
       }
       return { rows: [] };
     };
@@ -53,6 +43,7 @@ describe('resolveBootstrap', () => {
     if (out.status === 200) {
       expect(out.data.workspaceId).toBe('ws-1');
       expect(out.data.release).toBe(2);
+      expect(out.data.keyId).toBe('key-1');
       expect(out.data.artifacts.routingConfig.config.apiKey).toBe('sk-1');
       expect(out.data.artifacts.key.status).toBe('active');
     }
@@ -95,13 +86,8 @@ describe('resolveBootstrap', () => {
       ],
     });
     const query = async (sql: string) => {
-      if (sql.includes('FROM routing_configs')) {
-        return {
-          rows: [{ id: 'cfg-1', workspace_id: 'ws-1', deleted_at: null }],
-        };
-      }
-      if (sql.includes('FROM workspaces')) {
-        return { rows: [{ release: 3 }] };
+      if (sql.includes("source_snapshot->'routing_configs'")) {
+        return { rows: [{ workspace_id: 'ws-1', version: 3 }] };
       }
       return { rows: [] };
     };

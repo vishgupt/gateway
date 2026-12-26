@@ -1,4 +1,4 @@
-# Full stack: UI + control plane (Admin API, Config Service, publish worker) + data plane.
+# Full stack: UI + control plane (Admin API, Config Service) + data plane.
 # Service-to-service addresses live in docker/config/{ui,control-plane,data-plane}.yaml.
 # Regenerate docker.env (host binds/ports) from those YAML files after editing them:
 #   node docker/scripts/render-env.mjs
@@ -70,18 +70,6 @@ services:
       CONTROL_PLANE_ENCRYPTION_KEY: ${CONTROL_PLANE_ENCRYPTION_KEY:-dev-encryption-key}
     expose:
       - '${CONFIG_SERVICE_PORT}'
-    depends_on:
-      control-plane-migrate:
-        condition: service_completed_successfully
-      redis:
-        condition: service_healthy
-    restart: unless-stopped
-
-  publish-worker:
-    build:
-      context: .
-      dockerfile: Dockerfile.control-plane
-    command: ['control-plane/packages/admin-api/src/worker.ts']
     depends_on:
       control-plane-migrate:
         condition: service_completed_successfully

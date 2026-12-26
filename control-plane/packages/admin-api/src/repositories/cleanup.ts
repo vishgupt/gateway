@@ -13,20 +13,25 @@ export async function collectWorkspaceArtifactKeys(
 ): Promise<string[]> {
   if (!workspaceIds.length) return [];
   const res = await client.query(
-    'SELECT workspace_id, release, manifest FROM release_manifests WHERE workspace_id = ANY($1::uuid[])',
+    `SELECT workspace_id, version, manifest
+     FROM workspace_deployments
+     WHERE workspace_id = ANY($1::uuid[])`,
     [workspaceIds]
   );
   const keys = new Set<string>();
   for (const wsId of workspaceIds) keys.add(releaseRedisKey(wsId));
   for (const row of res.rows) {
     const wsId = row.workspace_id;
-    keys.add(manifestRedisKey(wsId, Number(row.release)));
+    const version = Number(row.version);
+    keys.add(manifestRedisKey(wsId, version));
     const manifest: any = row.manifest ?? {};
-    for (const [id, version] of Object.entries(manifest.routingConfigs ?? {})) {
-      keys.add(artifactRedisKey('rcfg', id, Number(version)));
+    for (const [id, artifactVersion] of Object.entries(
+      manifest.routingConfigs ?? {}
+    )) {
+      keys.add(artifactRedisKey('rcfg', id, Number(artifactVersion)));
     }
-    for (const [id, version] of Object.entries(manifest.keys ?? {})) {
-      keys.add(artifactRedisKey('key', id, Number(version)));
+    for (const [id, artifactVersion] of Object.entries(manifest.keys ?? {})) {
+      keys.add(artifactRedisKey('key', id, Number(artifactVersion)));
     }
     if (
       manifest.gatewaySettings !== null &&

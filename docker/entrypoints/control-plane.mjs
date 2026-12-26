@@ -17,10 +17,6 @@ if (target.includes('admin-api/src/index.ts')) {
   env.PORT = String(config.adminApi?.port ?? env.PORT ?? 8790);
 } else if (target.includes('config-service/src/index.ts')) {
   env.PORT = String(config.configService?.port ?? env.PORT ?? 8791);
-} else if (target.includes('/worker.ts')) {
-  env.PUBLISH_POLL_MS = String(
-    config.publishWorker?.pollIntervalMs ?? env.PUBLISH_POLL_MS ?? 1000
-  );
 } else if (target.includes('migrate-cli.ts')) {
   if (!env.MIGRATIONS_DIR) env.MIGRATIONS_DIR = '/app/control-plane/migrations';
 }

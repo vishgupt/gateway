@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './lib/auth';
+import { DeployProvider } from './lib/deploy';
 import { Layout } from './components/Layout';
 import { LoginPage } from './pages/LoginPage';
 import { OverviewPage } from './pages/OverviewPage';
@@ -11,6 +12,8 @@ import { ModelPricesPage } from './pages/ModelPricesPage';
 import { GatewaySettingsPage } from './pages/GatewaySettingsPage';
 import { OrganizationsPage } from './pages/OrganizationsPage';
 import { WorkspacesPage } from './pages/WorkspacesPage';
+import { GuardrailsPage } from './pages/GuardrailsPage';
+import { DeploymentsPage } from './pages/DeploymentsPage';
 
 function ProtectedLayout() {
   const { token, loading, auth } = useAuth();
@@ -31,6 +34,8 @@ export function AppRoutes() {
         <Route path="/workspaces" element={<WorkspacesPage />} />
         <Route path="/providers" element={<ProvidersPage />} />
         <Route path="/routing-configs" element={<RoutingConfigsPage />} />
+        <Route path="/guardrails" element={<GuardrailsPage />} />
+        <Route path="/deployments" element={<DeploymentsPage />} />
         <Route path="/api-keys" element={<ApiKeysPage />} />
         <Route path="/policies" element={<PoliciesPage />} />
         <Route path="/model-prices" element={<ModelPricesPage />} />
@@ -44,9 +49,11 @@ export function AppRoutes() {
 export default function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <AppRoutes />
-      </BrowserRouter>
+      <DeployProvider>
+        <BrowserRouter>
+          <AppRoutes />
+        </BrowserRouter>
+      </DeployProvider>
     </AuthProvider>
   );
 }

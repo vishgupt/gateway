@@ -88,7 +88,7 @@ export function ModelPricesPage() {
     <div>
       <PageHeader
         title="Model Prices"
-        description="Global per-token pricing used to enforce USD budgets across all organizations and workspaces."
+        description="Global per-token pricing. Resolved into each workspace when it is deployed."
         icon={<CircleDollarSign size={18} />}
         action={
           <Button onClick={() => openModal(null)}>

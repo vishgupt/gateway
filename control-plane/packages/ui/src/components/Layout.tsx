@@ -10,17 +10,22 @@ import {
   LayoutDashboard,
   LogOut,
   Plug,
+  Rocket,
   ShieldCheck,
   SlidersHorizontal,
   Zap,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth';
+import { useOptionalDeploy } from '../lib/deploy';
 import { Badge, Button, Select, cn } from './ui';
 
 const navSections = [
   {
     label: 'Platform',
-    items: [{ to: '/overview', label: 'Overview', icon: LayoutDashboard }],
+    items: [
+      { to: '/overview', label: 'Overview', icon: LayoutDashboard },
+      { to: '/deployments', label: 'Deployments', icon: Rocket },
+    ],
   },
   {
     label: 'Tenancy',
@@ -34,13 +39,14 @@ const navSections = [
     items: [
       { to: '/providers', label: 'Providers', icon: Plug },
       { to: '/routing-configs', label: 'Routing Configs', icon: FileJson2 },
+      { to: '/guardrails', label: 'Guardrails', icon: ShieldCheck },
       { to: '/api-keys', label: 'API Keys', icon: KeyRound },
     ],
   },
   {
     label: 'Governance',
     items: [
-      { to: '/policies', label: 'Policies', icon: ShieldCheck },
+      { to: '/policies', label: 'Policies', icon: SlidersHorizontal },
       { to: '/model-prices', label: 'Model Prices', icon: CircleDollarSign },
       {
         to: '/gateway-settings',
@@ -76,6 +82,7 @@ export function Layout() {
     logout,
   } = useAuth();
   const location = useLocation();
+  const deployCtx = useOptionalDeploy();
   const [switching, setSwitching] = useState(false);
   const currentItem = allItems.find((i) => location.pathname === i.to);
 
@@ -247,6 +254,34 @@ export function Layout() {
                   </Select>
                 </div>
               </div>
+              {deployCtx?.status && (
+                <div className="hidden items-center gap-1.5 md:flex">
+                  {deployCtx.status.active ? (
+                    <Badge tone="green">
+                      Live v{deployCtx.status.active.version}
+                    </Badge>
+                  ) : (
+                    <Badge tone="gray">Not deployed</Badge>
+                  )}
+                  {deployCtx.status.pendingChanges && (
+                    <Badge tone="amber">Draft changes</Badge>
+                  )}
+                </div>
+              )}
+              {deployCtx && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={deployCtx.deploying || deployCtx.loading}
+                  onClick={() => {
+                    void deployCtx.deploy().catch(() => {});
+                  }}
+                  title={deployCtx.error ?? undefined}
+                >
+                  <Rocket size={14} />
+                  {deployCtx.deploying ? 'Deploying…' : 'Deploy'}
+                </Button>
+              )}
               {auth && (
                 <Badge tone="indigo" className="hidden lg:inline-flex">
                   {auth.role}

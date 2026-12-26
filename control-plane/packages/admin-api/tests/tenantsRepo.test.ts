@@ -8,7 +8,7 @@ import { createWorkspaceRepo } from '../src/repositories/workspaces';
 import { createProviderRepo } from '../src/repositories/providers';
 import { createRoutingConfigRepo } from '../src/repositories/routingConfigs';
 import { createApiKeyRepo } from '../src/repositories/apiKeys';
-import { publishPendingOnce } from '../src/publisher';
+import { deployWorkspace } from '../src/deployments';
 import { createTestDb, truncateAll } from './helpers/db';
 
 const DB_URL = process.env.TEST_DATABASE_URL;
@@ -29,7 +29,7 @@ describe('tenant repositories', () => {
     if (pool) await pool.end();
   });
 
-  it('creates orgs/workspaces, renames, and cascades deletes with cleanup', async () => {
+  it('creates orgs/workspaces, renames, deploys, and cascades deletes with cleanup', async () => {
     if (!DB_URL) return;
     const orgs = createOrganizationRepo(pool);
     const workspaces = createWorkspaceRepo(pool);
@@ -78,8 +78,10 @@ describe('tenant repositories', () => {
       name: 'default',
       default_routing_config_id: cfg.id,
     });
-    await publishPendingOnce({ pool, store });
+    const deployed = await deployWorkspace({ pool, store }, ws.id);
+    expect(deployed.ok).toBe(true);
     expect(await store.getManifest(ws.id, 1)).not.toBeNull();
+    expect(await store.getRelease(ws.id)).toBe(1);
 
     expect(await workspaces.remove(ws.id, store)).toBe(true);
     expect(await store.getManifest(ws.id, 1)).toBeNull();

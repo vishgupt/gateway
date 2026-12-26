@@ -15,10 +15,9 @@ describe('migrations', () => {
           'workspaces',
           'providers',
           'routing_configs',
-          'routing_config_versions',
+          'guardrails',
           'api_keys',
-          'release_manifests',
-          'publish_jobs',
+          'workspace_deployments',
           'policies',
           'model_prices',
         ])
@@ -26,6 +25,9 @@ describe('migrations', () => {
       for (const legacy of [
         'configs',
         'config_versions',
+        'routing_config_versions',
+        'release_manifests',
+        'publish_jobs',
         'policy_rules',
         'policy_bindings',
         'outbox_events',
@@ -38,16 +40,21 @@ describe('migrations', () => {
       );
       const wsColNames = wsCols.rows.map((r) => r.column_name);
       expect(wsColNames).toEqual(
-        expect.arrayContaining(['release', 'gateway_settings'])
+        expect.arrayContaining([
+          'draft_revision',
+          'active_deployment_id',
+          'gateway_settings',
+        ])
       );
+      expect(wsColNames).not.toContain('release');
       expect(wsColNames).not.toContain('enforcements');
 
-      const orgCols = await client.query(
-        "SELECT column_name FROM information_schema.columns WHERE table_name = 'organizations'"
+      const rcCols = await client.query(
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'routing_configs'"
       );
-      expect(orgCols.rows.map((r) => r.column_name)).toContain(
-        'gateway_settings'
-      );
+      const rcColNames = rcCols.rows.map((r) => r.column_name);
+      expect(rcColNames).toContain('config');
+      expect(rcColNames).not.toContain('current_version_id');
 
       const keyCols = await client.query(
         "SELECT column_name FROM information_schema.columns WHERE table_name = 'api_keys'"
@@ -55,6 +62,13 @@ describe('migrations', () => {
       const keyColNames = keyCols.rows.map((r) => r.column_name);
       expect(keyColNames).toContain('default_routing_config_id');
       expect(keyColNames).not.toContain('default_config_id');
+
+      const orgCols = await client.query(
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'organizations'"
+      );
+      expect(orgCols.rows.map((r) => r.column_name)).toContain(
+        'gateway_settings'
+      );
 
       const priceCols = await client.query(
         "SELECT column_name FROM information_schema.columns WHERE table_name = 'model_prices'"

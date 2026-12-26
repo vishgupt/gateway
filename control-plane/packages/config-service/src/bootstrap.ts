@@ -41,42 +41,66 @@ export async function resolveBootstrap(
   | { status: 401 | 404; error: string }
 > {
   let workspaceId: string | undefined;
-  let keyRow: any = null;
+  let release: number | undefined;
+  let keyId: string | undefined;
 
   if (input.apiKey) {
     const res = await deps.query(
-      'SELECT id, workspace_id, default_routing_config_id, status FROM api_keys WHERE key_hash = $1',
+      `SELECT w.id AS workspace_id, d.version, k->>'id' AS key_id
+       FROM workspaces w
+       JOIN workspace_deployments d ON d.id = w.active_deployment_id
+       CROSS JOIN LATERAL jsonb_array_elements(d.source_snapshot->'api_keys') k
+       WHERE k->>'key_hash' = $1
+       LIMIT 1`,
       [hashKey(input.apiKey)]
     );
-    keyRow = res.rows[0] ?? null;
-    if (!keyRow) return { status: 401, error: 'invalid_api_key' };
-    if (keyRow.status !== 'active')
-      return { status: 401, error: 'invalid_api_key' };
-    workspaceId = keyRow.workspace_id;
+    const row = res.rows[0];
+    if (!row) return { status: 401, error: 'invalid_api_key' };
+    workspaceId = row.workspace_id;
+    release = Number(row.version);
+    keyId = row.key_id;
   }
 
   if (input.routingConfigId) {
     const res = await deps.query(
-      'SELECT id, workspace_id, deleted_at FROM routing_configs WHERE id = $1',
+      `SELECT w.id AS workspace_id, d.version
+       FROM workspaces w
+       JOIN workspace_deployments d ON d.id = w.active_deployment_id
+       WHERE EXISTS (
+         SELECT 1
+         FROM jsonb_array_elements(d.source_snapshot->'routing_configs') rc
+         WHERE rc->>'id' = $1
+       )
+       LIMIT 1`,
       [input.routingConfigId]
     );
-    const cfg = res.rows[0];
-    if (!cfg || cfg.deleted_at)
-      return { status: 404, error: 'routing_config_not_found' };
-    if (workspaceId && cfg.workspace_id !== workspaceId) {
+    const row = res.rows[0];
+    if (!row) return { status: 404, error: 'routing_config_not_found' };
+    if (workspaceId && row.workspace_id !== workspaceId) {
       return { status: 404, error: 'routing_config_not_found' };
     }
-    workspaceId = workspaceId ?? cfg.workspace_id;
+    if (!workspaceId) {
+      workspaceId = row.workspace_id;
+      release = Number(row.version);
+    }
   }
 
   if (!workspaceId) return { status: 401, error: 'invalid_api_key' };
 
-  const relRes = await deps.query(
-    'SELECT release FROM workspaces WHERE id = $1',
-    [workspaceId]
-  );
-  if (!relRes.rows[0]) return { status: 404, error: 'workspace_not_found' };
-  const release = Number(relRes.rows[0].release);
+  if (release === undefined) {
+    const res = await deps.query(
+      `SELECT w.id, d.version
+       FROM workspaces w
+       LEFT JOIN workspace_deployments d ON d.id = w.active_deployment_id
+       WHERE w.id = $1`,
+      [workspaceId]
+    );
+    if (!res.rows[0]) return { status: 404, error: 'workspace_not_found' };
+    if (res.rows[0].version === null || res.rows[0].version === undefined) {
+      return { status: 404, error: 'manifest_not_found' };
+    }
+    release = Number(res.rows[0].version);
+  }
 
   const manifest = await getManifestWithFallback(
     deps.store,
@@ -92,25 +116,26 @@ export async function resolveBootstrap(
     gatewaySettings?: any;
     prices?: any;
   } = {};
-  let keyId: string | undefined;
 
-  if (keyRow) {
-    keyId = keyRow.id;
-    const kv = manifest.keys[keyRow.id];
+  if (keyId) {
+    const kv = manifest.keys[keyId];
     if (kv !== undefined) {
       artifacts.key = await getArtifactWithFallback(
         deps.store,
         deps.query,
         workspaceId,
         'key',
-        keyRow.id,
+        keyId,
         kv
       );
+      if (artifacts.key && artifacts.key.status !== 'active') {
+        return { status: 401, error: 'invalid_api_key' };
+      }
     }
   }
 
   const routingConfigId =
-    input.routingConfigId ?? keyRow?.default_routing_config_id ?? null;
+    input.routingConfigId ?? artifacts.key?.defaultRoutingConfigId ?? null;
   if (routingConfigId) {
     const cv = manifest.routingConfigs[routingConfigId];
     if (cv === undefined)

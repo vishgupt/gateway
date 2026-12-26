@@ -5,10 +5,11 @@ import { createTestDb, truncateAll } from './helpers/db';
 
 const DB_URL = process.env.TEST_DATABASE_URL;
 
-describe('routing configs versioning', () => {
+describe('routing configs draft CRUD', () => {
   let pool: Pool;
   let app: ReturnType<typeof createAdminApp>;
   let token: string;
+  let wsId: string;
 
   beforeAll(async () => {
     process.env.ADMIN_JWT_SECRET = 'test-secret';
@@ -23,11 +24,12 @@ describe('routing configs versioning', () => {
       "INSERT INTO workspaces (org_id, name) VALUES ($1,'ws') RETURNING id",
       [org.rows[0].id]
     );
+    wsId = ws.rows[0].id;
     await client.end();
     app = createAdminApp({ pool });
     token = await signAdminToken({
       orgId: org.rows[0].id,
-      workspaceId: ws.rows[0].id,
+      workspaceId: wsId,
       role: 'org_admin',
     });
   });
@@ -41,8 +43,12 @@ describe('routing configs versioning', () => {
     'content-type': 'application/json',
   });
 
-  it('creates v1 then increments version on config update', async () => {
+  it('creates, updates, lists and deletes draft routing configs', async () => {
     if (!DB_URL) return;
+    const before = await pool.query(
+      'SELECT draft_revision FROM workspaces WHERE id = $1',
+      [wsId]
+    );
     const create = await app.request('/v1/admin/routing-configs', {
       method: 'POST',
       headers: headers(),
@@ -53,7 +59,7 @@ describe('routing configs versioning', () => {
     });
     expect(create.status).toBe(201);
     const created = ((await create.json()) as any).data;
-    expect(created.current_version_no).toBe(1);
+    expect(created.config).toEqual({ provider: '@openai-prod' });
 
     const update = await app.request(
       `/v1/admin/routing-configs/${created.id}`,
@@ -66,85 +72,28 @@ describe('routing configs versioning', () => {
       }
     );
     expect(update.status).toBe(200);
-    const updated = ((await update.json()) as any).data;
-    expect(updated.current_version_no).toBe(2);
-
-    const versions = await app.request(
-      `/v1/admin/routing-configs/${created.id}/versions`,
-      { headers: headers() }
-    );
-    const versionsBody = ((await versions.json()) as any).data;
-    expect(versionsBody.map((v: any) => v.version_no)).toEqual([2, 1]);
-  });
-
-  it('activates any saved version and continues numbering from max', async () => {
-    if (!DB_URL) return;
-    const create = await app.request('/v1/admin/routing-configs', {
-      method: 'POST',
-      headers: headers(),
-      body: JSON.stringify({
-        slug: 'pc-activate',
-        config: { provider: '@openai-prod' },
-      }),
+    expect(((await update.json()) as any).data.config).toEqual({
+      provider: '@openai-prod',
+      cache: { mode: 'simple' },
     });
-    expect(create.status).toBe(201);
-    const created = ((await create.json()) as any).data;
 
-    const update = await app.request(
-      `/v1/admin/routing-configs/${created.id}`,
-      {
-        method: 'PATCH',
-        headers: headers(),
-        body: JSON.stringify({
-          config: { strategy: { mode: 'fallback' }, targets: [] },
-        }),
-      }
+    const after = await pool.query(
+      'SELECT draft_revision FROM workspaces WHERE id = $1',
+      [wsId]
     );
-    expect(update.status).toBe(200);
-
-    const versionsRes = await app.request(
-      `/v1/admin/routing-configs/${created.id}/versions`,
-      { headers: headers() }
-    );
-    const versions = ((await versionsRes.json()) as any).data;
-    expect(versions.map((v: any) => v.version_no)).toEqual([2, 1]);
-    const v1 = versions.find((v: any) => v.version_no === 1);
-
-    const activate = await app.request(
-      `/v1/admin/routing-configs/${created.id}/versions/${v1.id}/activate`,
-      { method: 'POST', headers: headers() }
-    );
-    expect(activate.status).toBe(200);
-    const activated = ((await activate.json()) as any).data;
-    expect(activated.current_version_id).toBe(v1.id);
-    expect(activated.current_version_no).toBe(1);
-    expect(activated.config).toEqual({ provider: '@openai-prod' });
-
-    const afterActivate = await app.request(
-      `/v1/admin/routing-configs/${created.id}`,
-      { headers: headers() }
-    );
-    expect(((await afterActivate.json()) as any).data.current_version_id).toBe(
-      v1.id
+    expect(Number(after.rows[0].draft_revision)).toBeGreaterThan(
+      Number(before.rows[0].draft_revision)
     );
 
-    const editAfter = await app.request(
-      `/v1/admin/routing-configs/${created.id}`,
-      {
-        method: 'PATCH',
-        headers: headers(),
-        body: JSON.stringify({
-          config: { provider: '@openai-prod', retry: { attempts: 2 } },
-        }),
-      }
-    );
-    expect(editAfter.status).toBe(200);
-    expect(((await editAfter.json()) as any).data.current_version_no).toBe(3);
+    const list = await app.request('/v1/admin/routing-configs', {
+      headers: headers(),
+    });
+    expect(((await list.json()) as any).data.length).toBe(1);
 
-    const badVersion = await app.request(
-      `/v1/admin/routing-configs/${created.id}/versions/11111111-1111-1111-1111-111111111111/activate`,
-      { method: 'POST', headers: headers() }
-    );
-    expect(badVersion.status).toBe(404);
+    const del = await app.request(`/v1/admin/routing-configs/${created.id}`, {
+      method: 'DELETE',
+      headers: headers(),
+    });
+    expect(del.status).toBe(200);
   });
 });

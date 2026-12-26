@@ -1,5 +1,5 @@
 import { ArtifactStore } from '@gateway/control-schema';
-import { enqueuePublishJob } from './publishJobs';
+import { bumpDraftRevision } from './draftRevision';
 import { deleteWorkspaceWithCleanup } from './cleanup';
 import { mapWorkspace, type WorkspaceRecord } from './organizations';
 
@@ -101,11 +101,7 @@ export function createWorkspaceRepo(pool: {
           await client.query('ROLLBACK');
           return false;
         }
-        await enqueuePublishJob(client, {
-          workspaceId,
-          entityType: 'gateway_settings',
-          entityId: workspaceId,
-        });
+        await bumpDraftRevision(client, workspaceId);
         await client.query('COMMIT');
         return true;
       } catch (err) {
@@ -132,17 +128,6 @@ export function createWorkspaceRepo(pool: {
         if (!orgRes.rows[0]) {
           await client.query('ROLLBACK');
           return false;
-        }
-        const wsRes = await client.query(
-          'SELECT id FROM workspaces WHERE org_id = $1',
-          [orgId]
-        );
-        for (const ws of wsRes.rows) {
-          await enqueuePublishJob(client, {
-            workspaceId: ws.id,
-            entityType: 'gateway_settings',
-            entityId: ws.id,
-          });
         }
         await client.query('COMMIT');
         return true;

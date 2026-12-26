@@ -210,7 +210,7 @@ export function PoliciesPage() {
     <div>
       <PageHeader
         title="Policies"
-        description="One limit per policy, applied to the workspace or specific API keys."
+        description="One limit per policy, applied on the next workspace deployment."
         icon={<ShieldCheck size={18} />}
         action={
           <Button onClick={() => openModal(null)}>

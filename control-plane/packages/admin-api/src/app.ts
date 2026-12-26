@@ -3,7 +3,9 @@ import { adminAuthMiddleware, type AdminEnv } from './auth';
 import { createProviderRepo } from './repositories/providers';
 import { providerRoutes } from './routes/providers';
 import { createRoutingConfigRepo } from './repositories/routingConfigs';
+import { createGuardrailRepo } from './repositories/guardrails';
 import { routingConfigRoutes } from './routes/routingConfigs';
+import { guardrailRoutes } from './routes/guardrails';
 import { createApiKeyRepo } from './repositories/apiKeys';
 import { apiKeyRoutes } from './routes/apiKeys';
 import { createPolicyRepo } from './repositories/policies';
@@ -18,6 +20,7 @@ import { mountUi } from './uiStatic';
 import { createOrganizationRepo } from './repositories/organizations';
 import { organizationRoutes } from './routes/organizations';
 import { workspaceRoutes } from './routes/workspaces';
+import { deploymentRoutes } from './routes/deployments';
 
 export interface AdminAppDeps {
   pool: {
@@ -42,6 +45,14 @@ export function createAdminApp(deps: AdminAppDeps): Hono<AdminEnv> {
   app.get('/v1/admin/me', meHandler(deps.pool));
   app.route('/v1/admin/providers', providerRoutes(providers));
   app.route('/v1/admin/routing-configs', routingConfigRoutes(routingConfigs));
+  app.route(
+    '/v1/admin/guardrails',
+    guardrailRoutes(createGuardrailRepo(deps.pool))
+  );
+  app.route(
+    '/v1/admin/deployments',
+    deploymentRoutes({ pool: deps.pool as any, store: deps.store })
+  );
   app.route('/v1/admin/api-keys', apiKeyRoutes(createApiKeyRepo(deps.pool)));
   app.route('/v1/admin/policies', policyRoutes(createPolicyRepo(deps.pool)));
   app.route(

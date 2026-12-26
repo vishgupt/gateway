@@ -12,7 +12,8 @@ CREATE TABLE workspaces (
   org_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   gateway_settings JSONB NOT NULL DEFAULT '{}'::jsonb,
-  release BIGINT NOT NULL DEFAULT 0,
+  draft_revision BIGINT NOT NULL DEFAULT 1,
+  active_deployment_id UUID,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -35,7 +36,7 @@ CREATE TABLE routing_configs (
   workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   slug TEXT NOT NULL,
   name TEXT,
-  current_version_id UUID,
+  config JSONB NOT NULL DEFAULT '{}'::jsonb,
   is_default BOOLEAN NOT NULL DEFAULT false,
   deleted_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -43,19 +44,19 @@ CREATE TABLE routing_configs (
   UNIQUE (workspace_id, slug)
 );
 
-CREATE TABLE routing_config_versions (
+CREATE TABLE guardrails (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  routing_config_id UUID NOT NULL REFERENCES routing_configs(id) ON DELETE CASCADE,
-  version_no INTEGER NOT NULL,
-  config JSONB NOT NULL,
-  published_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE (routing_config_id, version_no)
+  workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  slug TEXT NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT,
+  checks JSONB NOT NULL DEFAULT '[]'::jsonb,
+  actions JSONB NOT NULL DEFAULT '{}'::jsonb,
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (workspace_id, slug)
 );
-
-ALTER TABLE routing_configs
-  ADD CONSTRAINT fk_routing_configs_current_version
-  FOREIGN KEY (current_version_id) REFERENCES routing_config_versions(id)
-  ON DELETE SET NULL;
 
 CREATE TABLE api_keys (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -73,27 +74,28 @@ CREATE TABLE api_keys (
 
 CREATE INDEX api_keys_workspace_idx ON api_keys (workspace_id);
 
-CREATE TABLE release_manifests (
+CREATE TABLE workspace_deployments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-  release BIGINT NOT NULL,
-  manifest JSONB NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (workspace_id, release)
-);
-
-CREATE TABLE publish_jobs (
-  id BIGSERIAL PRIMARY KEY,
-  workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-  entity_type TEXT NOT NULL,
-  entity_id TEXT NOT NULL,
+  version BIGINT NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending',
-  attempts INTEGER NOT NULL DEFAULT 0,
+  draft_revision BIGINT NOT NULL DEFAULT 0,
+  note TEXT,
+  error TEXT,
+  source_snapshot JSONB NOT NULL,
+  manifest JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  processed_at TIMESTAMPTZ
+  activated_at TIMESTAMPTZ,
+  UNIQUE (workspace_id, version)
 );
 
-CREATE INDEX publish_jobs_pending_idx
-  ON publish_jobs (workspace_id, id) WHERE status = 'pending';
+CREATE INDEX workspace_deployments_workspace_idx
+  ON workspace_deployments (workspace_id, version DESC);
+
+ALTER TABLE workspaces
+  ADD CONSTRAINT fk_workspaces_active_deployment
+  FOREIGN KEY (active_deployment_id) REFERENCES workspace_deployments(id)
+  ON DELETE SET NULL;
 
 CREATE TABLE policies (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
