@@ -123,10 +123,13 @@ describe('policy schemas', () => {
     ]);
   });
 
-  it('validates enforcements and prices', () => {
-    const { enforcementsSchema } = require('../src/enforcements');
+  it('validates gateway settings and prices', () => {
+    const {
+      gatewaySettingsSchema,
+      resolveGatewaySettings,
+    } = require('../src/gatewaySettings');
     expect(
-      enforcementsSchema.safeParse({
+      gatewaySettingsSchema.safeParse({
         gateway_lockout: true,
         request_timeout_ms: 5000,
         cache_ttl_ms: 1000,
@@ -134,8 +137,19 @@ describe('policy schemas', () => {
       }).success
     ).toBe(true);
     expect(
-      enforcementsSchema.safeParse({ request_timeout_ms: -1 }).success
+      gatewaySettingsSchema.safeParse({ request_timeout_ms: -1 }).success
     ).toBe(false);
+    expect(
+      resolveGatewaySettings(
+        { gateway_lockout: true, debug_log: true, request_timeout_ms: 30000 },
+        { debug_log: false, cache_ttl_ms: 5000 }
+      )
+    ).toEqual({
+      gateway_lockout: true,
+      debug_log: false,
+      request_timeout_ms: 30000,
+      cache_ttl_ms: 5000,
+    });
     expect(
       modelPriceUpsertSchema.safeParse({
         provider: 'openai',

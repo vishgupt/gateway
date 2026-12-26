@@ -15,7 +15,7 @@ describe('resolveBootstrap', () => {
       release: 2,
       routingConfigs: { 'cfg-1': 2 },
       keys: { 'key-1': 2 },
-      enforcements: null,
+      gatewaySettings: null,
       prices: null,
     });
     await store.putArtifact('key', 'key-1', 2, {
@@ -74,7 +74,7 @@ describe('resolveBootstrap', () => {
       release: 3,
       routingConfigs: { 'cfg-1': 3 },
       keys: {},
-      enforcements: null,
+      gatewaySettings: null,
       prices: 3,
     });
     await store.putArtifact('rcfg', 'cfg-1', 3, {

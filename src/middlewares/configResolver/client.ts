@@ -4,7 +4,7 @@ export interface SyncContext {
 }
 
 export interface ArtifactRef {
-  type: 'rcfg' | 'key' | 'enf' | 'price';
+  type: 'rcfg' | 'key' | 'gs' | 'price';
   id: string;
   version: number;
 }
@@ -17,14 +17,14 @@ export interface BootstrapResponseData {
     release: number;
     routingConfigs: Record<string, number>;
     keys: Record<string, number>;
-    enforcements: number | null;
+    gatewaySettings: number | null;
     prices?: number | null;
   };
   keyId?: string;
   artifacts: {
     key?: any;
     routingConfig?: any;
-    enforcements?: any;
+    gatewaySettings?: any;
     prices?: any;
   };
 }

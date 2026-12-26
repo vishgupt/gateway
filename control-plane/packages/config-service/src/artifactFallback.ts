@@ -3,11 +3,12 @@ import {
   ArtifactType,
   WorkspaceManifest,
   compileRoutingConfigArtifact,
-  compileEnforcementsArtifact,
+  compileGatewaySettingsArtifact,
   compileKeyArtifact,
   compilePriceArtifact,
   decryptJson,
   effectivePolicyRules,
+  resolveGatewaySettings,
 } from '@gateway/control-schema';
 
 type Query = (sql: string, params?: any[]) => Promise<{ rows: any[] }>;
@@ -118,20 +119,27 @@ export async function rebuildArtifact(
     return artifact;
   }
 
-  if (type === 'enf') {
+  if (type === 'gs') {
     const wsRes = await query(
-      'SELECT enforcements FROM workspaces WHERE id = $1',
+      `SELECT w.gateway_settings AS workspace_settings,
+              o.gateway_settings AS org_settings
+       FROM workspaces w
+       JOIN organizations o ON o.id = w.org_id
+       WHERE w.id = $1`,
       [workspaceId]
     );
     if (!wsRes.rows[0]) return null;
     const { workspaceRules } = await loadEffectiveRules(query, workspaceId);
-    const artifact = compileEnforcementsArtifact({
+    const artifact = compileGatewaySettingsArtifact({
       workspaceId,
       artifactVersion: version,
-      enforcements: wsRes.rows[0].enforcements ?? {},
+      gatewaySettings: resolveGatewaySettings(
+        wsRes.rows[0].org_settings,
+        wsRes.rows[0].workspace_settings
+      ),
       policies: { rules: workspaceRules },
     });
-    await store.putArtifact('enf', workspaceId, version, artifact);
+    await store.putArtifact('gs', workspaceId, version, artifact);
     return artifact;
   }
 

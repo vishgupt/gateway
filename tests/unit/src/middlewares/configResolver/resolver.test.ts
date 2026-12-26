@@ -26,7 +26,7 @@ function makeApp(pollIntervalMs = 60000) {
     c.json({
       resolved: (c as any).get('resolvedConfig') ?? null,
       policy: (c as any).get('policyContext') ?? null,
-      enforcements: (c as any).get('enforcements') ?? null,
+      gatewaySettings: (c as any).get('gatewaySettings') ?? null,
       debugLog: (c as any).get('debugLog') ?? null,
     })
   );
@@ -63,7 +63,7 @@ describe('configResolver (version-based)', () => {
           release: 1,
           routingConfigs: { 'cfg-1': 1 },
           keys: { 'key-1': 1 },
-          enforcements: null,
+          gatewaySettings: null,
           prices: 1,
         },
         artifacts: {
@@ -127,7 +127,7 @@ describe('configResolver (version-based)', () => {
           release: 1,
           routingConfigs: { 'cfg-3': 1 },
           keys: {},
-          enforcements: 1,
+          gatewaySettings: 1,
           prices: null,
         },
         artifacts: {
@@ -135,8 +135,8 @@ describe('configResolver (version-based)', () => {
             routingConfigId: 'cfg-3',
             config: { provider: 'openai' },
           },
-          enforcements: {
-            enforcements: {
+          gatewaySettings: {
+            gatewaySettings: {
               gateway_lockout: true,
               request_timeout_ms: 5000,
               cache_ttl_ms: 1000,
@@ -166,9 +166,9 @@ describe('configResolver (version-based)', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as any;
     expect(body.policy.rules[0].scope).toBe('workspace');
-    expect(body.enforcements.gateway_lockout).toBe(true);
-    expect(body.enforcements.request_timeout_ms).toBe(5000);
-    expect(body.enforcements.cache_ttl_ms).toBe(1000);
+    expect(body.gatewaySettings.gateway_lockout).toBe(true);
+    expect(body.gatewaySettings.request_timeout_ms).toBe(5000);
+    expect(body.gatewaySettings.cache_ttl_ms).toBe(1000);
     expect(body.debugLog).toBe(true);
   });
 
@@ -184,7 +184,7 @@ describe('configResolver (version-based)', () => {
           release: 1,
           routingConfigs: { 'cfg-2': 1 },
           keys: { 'key-2': 1 },
-          enforcements: null,
+          gatewaySettings: null,
         },
         artifacts: {
           key: {
@@ -212,7 +212,7 @@ describe('configResolver (version-based)', () => {
       release: 2,
       routingConfigs: { 'cfg-2': 1 },
       keys: { 'key-2': 2 },
-      enforcements: null,
+      gatewaySettings: null,
     });
     mockedClient.fetchArtifactsBatch.mockResolvedValueOnce({
       'key:key-2:2': {

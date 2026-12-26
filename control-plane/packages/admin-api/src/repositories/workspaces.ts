@@ -61,27 +61,41 @@ export function createWorkspaceRepo(pool: {
       return deleteWorkspaceWithCleanup(pool, store, id);
     },
 
-    async getEnforcements(
-      workspaceId: string
-    ): Promise<Record<string, any> | null> {
+    async getGatewaySettings(workspaceId: string): Promise<{
+      defaults: Record<string, any>;
+      workspace: Record<string, any>;
+      effective: Record<string, any>;
+    } | null> {
       const res = await pool.query(
-        'SELECT enforcements FROM workspaces WHERE id = $1',
+        `SELECT w.gateway_settings AS workspace_settings,
+                o.gateway_settings AS default_settings
+         FROM workspaces w
+         JOIN organizations o ON o.id = w.org_id
+         WHERE w.id = $1`,
         [workspaceId]
       );
       if (!res.rows[0]) return null;
-      return res.rows[0].enforcements ?? {};
+      const defaults = res.rows[0].default_settings ?? {};
+      const workspace = res.rows[0].workspace_settings ?? {};
+      return {
+        defaults,
+        workspace,
+        effective: { ...defaults, ...workspace },
+      };
     },
 
-    async setEnforcements(
+    async setWorkspaceGatewaySettings(
       workspaceId: string,
-      enforcements: Record<string, any>
+      settings: Record<string, any>
     ): Promise<boolean> {
       const client = await (pool as any).connect();
       try {
         await client.query('BEGIN');
         const res = await client.query(
-          'UPDATE workspaces SET enforcements = $2, updated_at = now() WHERE id = $1 RETURNING id',
-          [workspaceId, enforcements]
+          `UPDATE workspaces
+           SET gateway_settings = $2::jsonb, updated_at = now()
+           WHERE id = $1 RETURNING id`,
+          [workspaceId, JSON.stringify(settings)]
         );
         if (!res.rows[0]) {
           await client.query('ROLLBACK');
@@ -89,9 +103,47 @@ export function createWorkspaceRepo(pool: {
         }
         await enqueuePublishJob(client, {
           workspaceId,
-          entityType: 'enforcement',
+          entityType: 'gateway_settings',
           entityId: workspaceId,
         });
+        await client.query('COMMIT');
+        return true;
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
+
+    async setOrgGatewaySettings(
+      orgId: string,
+      settings: Record<string, any>
+    ): Promise<boolean> {
+      const client = await (pool as any).connect();
+      try {
+        await client.query('BEGIN');
+        const orgRes = await client.query(
+          `UPDATE organizations
+           SET gateway_settings = $2::jsonb
+           WHERE id = $1 RETURNING id`,
+          [orgId, JSON.stringify(settings)]
+        );
+        if (!orgRes.rows[0]) {
+          await client.query('ROLLBACK');
+          return false;
+        }
+        const wsRes = await client.query(
+          'SELECT id FROM workspaces WHERE org_id = $1',
+          [orgId]
+        );
+        for (const ws of wsRes.rows) {
+          await enqueuePublishJob(client, {
+            workspaceId: ws.id,
+            entityType: 'gateway_settings',
+            entityId: ws.id,
+          });
+        }
         await client.query('COMMIT');
         return true;
       } catch (err) {

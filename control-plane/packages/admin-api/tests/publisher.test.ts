@@ -92,19 +92,39 @@ describe('publisher', () => {
     expect(keyArtifact.status).toBe('revoked');
   });
 
-  it('setEnforcements publishes enforcements artifact', async () => {
+  it('publishes gateway settings with org defaults and workspace overrides', async () => {
     if (!DB_URL) return;
     const store = createArtifactStore(createMemoryKeyValue());
     const workspaces = createWorkspaceRepo(pool);
-    await workspaces.setEnforcements(wsId, { cacheTtlMs: 5000 });
+    await pool.query(
+      `UPDATE organizations SET gateway_settings = $2::jsonb
+       WHERE id = (SELECT org_id FROM workspaces WHERE id = $1)`,
+      [
+        wsId,
+        JSON.stringify({
+          gateway_lockout: true,
+          debug_log: true,
+          request_timeout_ms: 30000,
+        }),
+      ]
+    );
+    await workspaces.setWorkspaceGatewaySettings(wsId, {
+      gateway_lockout: false,
+      cache_ttl_ms: 5000,
+    });
     await publishPendingOnce({ pool, store });
     const rel = Number(
       (await pool.query('SELECT release FROM workspaces WHERE id = $1', [wsId]))
         .rows[0].release
     );
     const manifest = await store.getManifest(wsId, rel);
-    expect(manifest?.enforcements).toBe(rel);
-    const enf = await store.getArtifact('enf', wsId, rel);
-    expect(enf.enforcements).toEqual({ cacheTtlMs: 5000 });
+    expect(manifest?.gatewaySettings).toBe(rel);
+    const artifact = await store.getArtifact('gs', wsId, rel);
+    expect(artifact.gatewaySettings).toEqual({
+      gateway_lockout: false,
+      debug_log: true,
+      request_timeout_ms: 30000,
+      cache_ttl_ms: 5000,
+    });
   });
 });

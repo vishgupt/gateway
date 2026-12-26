@@ -32,7 +32,7 @@ describe('WorkspaceSyncer', () => {
         release: 1,
         routingConfigs: { 'cfg-1': 1 },
         keys: {},
-        enforcements: null,
+        gatewaySettings: null,
       },
       artifacts: {
         routingConfig: {
@@ -61,7 +61,7 @@ describe('WorkspaceSyncer', () => {
       release: 2,
       routingConfigs: { 'cfg-1': 2 },
       keys: {},
-      enforcements: null,
+      gatewaySettings: null,
       prices: 2,
     });
     client.fetchArtifactsBatch.mockResolvedValueOnce({
@@ -106,7 +106,7 @@ describe('WorkspaceSyncer', () => {
         release: 1,
         routingConfigs: {},
         keys: {},
-        enforcements: null,
+        gatewaySettings: null,
       },
       artifacts: {},
     });
@@ -135,7 +135,7 @@ describe('WorkspaceSyncer', () => {
           release: 1,
           routingConfigs: {},
           keys: { 'key-del': 1 },
-          enforcements: null,
+          gatewaySettings: null,
         },
         artifacts: {},
       },

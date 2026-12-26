@@ -13,7 +13,7 @@ const highlights = [
   {
     icon: ShieldCheck,
     title: 'Governance built in',
-    description: 'Budgets, rate limits, and enforcements per workspace.',
+    description: 'Budgets, rate limits, and gateway settings per workspace.',
   },
   {
     icon: KeyRound,

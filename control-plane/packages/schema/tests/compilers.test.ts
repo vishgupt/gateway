@@ -1,7 +1,7 @@
 import {
   compileRoutingConfigArtifact,
   compileKeyArtifact,
-  compileEnforcementsArtifact,
+  compileGatewaySettingsArtifact,
   compilePriceArtifact,
   collectProviderSlugs,
 } from '../src/compilers';
@@ -41,7 +41,7 @@ describe('compilers', () => {
     ).toEqual(['a', 'b']);
   });
 
-  it('compiles key and enforcements artifacts', () => {
+  it('compiles key and gateway settings artifacts', () => {
     const key = compileKeyArtifact({
       workspaceId: 'ws-1',
       keyId: 'k1',
@@ -56,13 +56,13 @@ describe('compilers', () => {
       defaultRoutingConfigId: 'cfg-1',
       policies: { rules: [] },
     });
-    const enf = compileEnforcementsArtifact({
+    const settings = compileGatewaySettingsArtifact({
       workspaceId: 'ws-1',
       artifactVersion: 2,
-      enforcements: { cacheTtlMs: 5000 },
+      gatewaySettings: { cacheTtlMs: 5000 },
     });
-    expect(enf.enforcements).toEqual({ cacheTtlMs: 5000 });
-    expect(enf.policies).toEqual({ rules: [] });
+    expect(settings.gatewaySettings).toEqual({ cacheTtlMs: 5000 });
+    expect(settings.policies).toEqual({ rules: [] });
   });
 
   it('embeds compiled policy rules', () => {
@@ -82,12 +82,12 @@ describe('compilers', () => {
       policies: { rules: [rule] },
     });
     expect(key.policies.rules).toEqual([rule]);
-    const enf = compileEnforcementsArtifact({
+    const settings = compileGatewaySettingsArtifact({
       workspaceId: 'ws-1',
       artifactVersion: 1,
       policies: { rules: [rule] },
     });
-    expect(enf.policies.rules).toEqual([rule]);
+    expect(settings.policies.rules).toEqual([rule]);
   });
 
   it('compiles price artifact with numeric costs', () => {

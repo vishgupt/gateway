@@ -75,11 +75,17 @@ export interface ModelPrice {
   output_cost_per_million: number;
 }
 
-export interface Enforcements {
+export interface GatewaySettings {
   gateway_lockout?: boolean;
   request_timeout_ms?: number;
   cache_ttl_ms?: number;
   debug_log?: boolean;
+}
+
+export interface GatewaySettingsContext {
+  defaults: GatewaySettings;
+  workspace: GatewaySettings;
+  effective: GatewaySettings;
 }
 
 export interface Organization {

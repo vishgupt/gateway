@@ -138,7 +138,7 @@ export class RequestContext {
       Number(this.requestHeaders[headerKey]) ||
       this.providerOption.requestTimeout ||
       null;
-    const cap = (this.honoContext.get('enforcements' as any) as any)
+    const cap = (this.honoContext.get('gatewaySettings' as any) as any)
       ?.request_timeout_ms;
     if (typeof cap === 'number' && cap > 0) {
       return base ? Math.min(base, cap) : cap;
@@ -166,7 +166,7 @@ export class RequestContext {
 
   get cacheConfig(): CacheSettings & { cacheStatus: string } {
     const cacheConfig = this.providerOption?.cache;
-    const cacheCap = (this.honoContext.get('enforcements' as any) as any)
+    const cacheCap = (this.honoContext.get('gatewaySettings' as any) as any)
       ?.cache_ttl_ms;
     const capMaxAge = (maxAge?: number): number | undefined => {
       if (typeof cacheCap === 'number' && cacheCap > 0) {

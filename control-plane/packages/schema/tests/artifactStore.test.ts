@@ -17,7 +17,7 @@ describe('artifact store', () => {
       release: 3,
       routingConfigs: { c1: 3 },
       keys: {},
-      enforcements: null,
+      gatewaySettings: null,
       prices: null,
     });
     expect((await store.getManifest('ws1', 3))?.routingConfigs).toEqual({

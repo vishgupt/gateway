@@ -97,9 +97,9 @@ describe('publisher policies and prices', () => {
     );
 
     const enfArtifact = await store.getArtifact(
-      'enf',
+      'gs',
       wsId,
-      manifest.enforcements!
+      manifest.gatewaySettings!
     );
     expect(enfArtifact.policies.rules.length).toBe(1);
     expect(enfArtifact.policies.rules[0].scope).toBe('workspace');

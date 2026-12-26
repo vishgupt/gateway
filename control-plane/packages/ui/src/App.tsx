@@ -8,7 +8,7 @@ import { RoutingConfigsPage } from './pages/RoutingConfigsPage';
 import { ApiKeysPage } from './pages/ApiKeysPage';
 import { PoliciesPage } from './pages/PoliciesPage';
 import { ModelPricesPage } from './pages/ModelPricesPage';
-import { EnforcementsPage } from './pages/EnforcementsPage';
+import { GatewaySettingsPage } from './pages/GatewaySettingsPage';
 import { OrganizationsPage } from './pages/OrganizationsPage';
 import { WorkspacesPage } from './pages/WorkspacesPage';
 
@@ -34,7 +34,7 @@ export function AppRoutes() {
         <Route path="/api-keys" element={<ApiKeysPage />} />
         <Route path="/policies" element={<PoliciesPage />} />
         <Route path="/model-prices" element={<ModelPricesPage />} />
-        <Route path="/enforcements" element={<EnforcementsPage />} />
+        <Route path="/gateway-settings" element={<GatewaySettingsPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/overview" replace />} />
     </Routes>

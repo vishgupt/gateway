@@ -20,7 +20,7 @@ describe('config service postgres fallback', () => {
       release: 2,
       routingConfigs: { 'cfg-1': 2 },
       keys: { 'key-1': 2 },
-      enforcements: 2,
+      gatewaySettings: 2,
       prices: 2,
     };
     const keyRow = {
@@ -70,8 +70,15 @@ describe('config service postgres fallback', () => {
         };
       }
       if (sql.includes('FROM api_keys')) return { rows: [keyRow] };
-      if (sql.includes('SELECT enforcements')) {
-        return { rows: [{ enforcements: { debug_log: true } }] };
+      if (sql.includes('o.gateway_settings')) {
+        return {
+          rows: [
+            {
+              org_settings: { debug_log: true, gateway_lockout: true },
+              workspace_settings: { cache_ttl_ms: 1000 },
+            },
+          ],
+        };
       }
       if (sql.includes('FROM model_prices')) {
         return {
@@ -93,7 +100,12 @@ describe('config service postgres fallback', () => {
     if (out.status === 200) {
       expect(out.data.artifacts.key.policies.rules.length).toBe(2);
       expect(out.data.artifacts.routingConfig.config.apiKey).toBe('sk');
-      expect(out.data.artifacts.enforcements.enforcements.debug_log).toBe(true);
+      expect(out.data.artifacts.gatewaySettings.gatewaySettings.debug_log).toBe(
+        true
+      );
+      expect(
+        out.data.artifacts.gatewaySettings.gatewaySettings.cache_ttl_ms
+      ).toBe(1000);
       expect(out.data.artifacts.prices.prices[0].inputCostPerMillion).toBe(2.5);
     }
     expect(await store.getManifest('ws-1', 2)).not.toBeNull();
@@ -106,7 +118,7 @@ describe('config service postgres fallback', () => {
       release: 1,
       routingConfigs: {},
       keys: {},
-      enforcements: null,
+      gatewaySettings: null,
       prices: null,
     };
     const query = async (sql: string) => {

@@ -48,7 +48,7 @@ describe('config service endpoints', () => {
       release: 2,
       routingConfigs: {},
       keys: {},
-      enforcements: null,
+      gatewaySettings: null,
       prices: null,
     });
     await store.putArtifact('rcfg', 'cfg-1', 2, {

@@ -4,7 +4,7 @@ export interface PublishJobInput {
     | 'routing_config'
     | 'provider'
     | 'apikey'
-    | 'enforcement'
+    | 'gateway_settings'
     | 'policy'
     | 'price';
   entityId: string;

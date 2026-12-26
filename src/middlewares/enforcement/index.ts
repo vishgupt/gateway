@@ -1,11 +1,11 @@
 import { Context } from 'hono';
 
 export const enforcementGuard = async (c: Context, next: any) => {
-  const enforcements = ((c as any).get('enforcements') ?? {}) as Record<
+  const gatewaySettings = ((c as any).get('gatewaySettings') ?? {}) as Record<
     string,
     any
   >;
-  if (enforcements.gateway_lockout === true) {
+  if (gatewaySettings.gateway_lockout === true) {
     return c.json(
       {
         error: {

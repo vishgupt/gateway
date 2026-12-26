@@ -11,7 +11,7 @@ import { policyRoutes } from './routes/policies';
 import { createModelPriceRepo } from './repositories/modelPrices';
 import { modelPriceRoutes } from './routes/modelPrices';
 import { createWorkspaceRepo } from './repositories/workspaces';
-import { enforcementRoutes } from './routes/enforcements';
+import { gatewaySettingsRoutes } from './routes/gatewaySettings';
 import { ArtifactStore } from '@gateway/control-schema';
 import { loginHandler, meHandler, switchHandler } from './routes/auth';
 import { mountUi } from './uiStatic';
@@ -49,8 +49,8 @@ export function createAdminApp(deps: AdminAppDeps): Hono<AdminEnv> {
     modelPriceRoutes(createModelPriceRepo(deps.pool))
   );
   app.route(
-    '/v1/admin/enforcements',
-    enforcementRoutes(createWorkspaceRepo(deps.pool))
+    '/v1/admin/gateway-settings',
+    gatewaySettingsRoutes(createWorkspaceRepo(deps.pool))
   );
   app.route(
     '/v1/admin/organizations',

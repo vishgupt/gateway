@@ -808,7 +808,7 @@ describe('RequestContext', () => {
   describe('enforcement caps', () => {
     it('caps requestTimeout to workspace enforcement cap', () => {
       (mockContext.get as jest.Mock).mockImplementation((key: string) =>
-        key === 'enforcements' ? { request_timeout_ms: 5000 } : undefined
+        key === 'gatewaySettings' ? { request_timeout_ms: 5000 } : undefined
       );
       expect(requestContext.requestTimeout).toBe(5000);
 
@@ -826,7 +826,7 @@ describe('RequestContext', () => {
 
     it('caps cache maxAge to workspace enforcement cap', () => {
       (mockContext.get as jest.Mock).mockImplementation((key: string) =>
-        key === 'enforcements' ? { cache_ttl_ms: 1000 } : undefined
+        key === 'gatewaySettings' ? { cache_ttl_ms: 1000 } : undefined
       );
       expect(requestContext.cacheConfig.maxAge).toBe(1000);
 

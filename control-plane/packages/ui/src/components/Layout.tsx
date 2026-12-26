@@ -42,7 +42,11 @@ const navSections = [
     items: [
       { to: '/policies', label: 'Policies', icon: ShieldCheck },
       { to: '/model-prices', label: 'Model Prices', icon: CircleDollarSign },
-      { to: '/enforcements', label: 'Enforcements', icon: SlidersHorizontal },
+      {
+        to: '/gateway-settings',
+        label: 'Gateway Settings',
+        icon: SlidersHorizontal,
+      },
     ],
   },
 ];

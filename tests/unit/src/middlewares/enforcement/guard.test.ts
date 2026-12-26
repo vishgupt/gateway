@@ -1,10 +1,10 @@
 import { Hono } from 'hono';
 import { enforcementGuard } from '../../../../../src/middlewares/enforcement';
 
-function makeApp(enforcements: Record<string, any>) {
+function makeApp(gatewaySettings: Record<string, any>) {
   const app = new Hono();
   app.use('*', async (c, next) => {
-    (c as any).set('enforcements', enforcements);
+    (c as any).set('gatewaySettings', gatewaySettings);
     await next();
   });
   app.use('/v1/*', enforcementGuard);

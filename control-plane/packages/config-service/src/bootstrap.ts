@@ -33,7 +33,7 @@ export async function resolveBootstrap(
         artifacts: {
           key?: any;
           routingConfig?: any;
-          enforcements?: any;
+          gatewaySettings?: any;
           prices?: any;
         };
       };
@@ -89,7 +89,7 @@ export async function resolveBootstrap(
   const artifacts: {
     key?: any;
     routingConfig?: any;
-    enforcements?: any;
+    gatewaySettings?: any;
     prices?: any;
   } = {};
   let keyId: string | undefined;
@@ -127,14 +127,17 @@ export async function resolveBootstrap(
       return { status: 404, error: 'artifact_not_found' };
   }
 
-  if (manifest.enforcements !== null && manifest.enforcements !== undefined) {
-    artifacts.enforcements = await getArtifactWithFallback(
+  if (
+    manifest.gatewaySettings !== null &&
+    manifest.gatewaySettings !== undefined
+  ) {
+    artifacts.gatewaySettings = await getArtifactWithFallback(
       deps.store,
       deps.query,
       workspaceId,
-      'enf',
+      'gs',
       workspaceId,
-      manifest.enforcements
+      manifest.gatewaySettings
     );
   }
 

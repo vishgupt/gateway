@@ -1,4 +1,4 @@
-export type ArtifactType = 'rcfg' | 'key' | 'enf' | 'price';
+export type ArtifactType = 'rcfg' | 'key' | 'gs' | 'price';
 
 export interface ArtifactRef {
   type: ArtifactType;
@@ -39,11 +39,11 @@ export interface KeyArtifact {
   policies: CompiledPolicies;
 }
 
-export interface EnforcementsArtifact {
+export interface GatewaySettingsArtifact {
   schemaVersion: 1;
   workspaceId: string;
   artifactVersion: number;
-  enforcements: Record<string, any>;
+  gatewaySettings: Record<string, any>;
   policies: CompiledPolicies;
 }
 
@@ -64,7 +64,7 @@ export interface WorkspaceManifest {
   release: number;
   routingConfigs: Record<string, number>;
   keys: Record<string, number>;
-  enforcements: number | null;
+  gatewaySettings: number | null;
   prices: number | null;
 }
 

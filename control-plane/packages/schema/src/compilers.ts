@@ -1,7 +1,7 @@
 import {
   CompiledPolicies,
   RoutingConfigArtifact,
-  EnforcementsArtifact,
+  GatewaySettingsArtifact,
   KeyArtifact,
   PriceArtifact,
 } from './artifacts';
@@ -66,17 +66,17 @@ export function compileKeyArtifact(input: {
   };
 }
 
-export function compileEnforcementsArtifact(input: {
+export function compileGatewaySettingsArtifact(input: {
   workspaceId: string;
   artifactVersion: number;
-  enforcements?: Record<string, any>;
+  gatewaySettings?: Record<string, any>;
   policies?: CompiledPolicies;
-}): EnforcementsArtifact {
+}): GatewaySettingsArtifact {
   return {
     schemaVersion: 1,
     workspaceId: input.workspaceId,
     artifactVersion: input.artifactVersion,
-    enforcements: input.enforcements ?? {},
+    gatewaySettings: input.gatewaySettings ?? {},
     policies: input.policies ?? { rules: [] },
   };
 }

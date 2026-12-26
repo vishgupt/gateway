@@ -3,12 +3,13 @@ import {
   WorkspaceManifest,
   artifactRedisKey,
   compileRoutingConfigArtifact,
-  compileEnforcementsArtifact,
+  compileGatewaySettingsArtifact,
   compileKeyArtifact,
   compilePriceArtifact,
   collectProviderSlugs,
   decryptJson,
   manifestRedisKey,
+  resolveGatewaySettings,
 } from '@gateway/control-schema';
 import { loadEffectivePolicyRules } from './repositories/policies';
 
@@ -26,12 +27,15 @@ function artifactKeysForManifest(manifest: any): Set<string> {
   for (const [id, version] of Object.entries(manifest.keys ?? {})) {
     keys.add(artifactRedisKey('key', id, Number(version)));
   }
-  if (manifest.enforcements !== null && manifest.enforcements !== undefined) {
+  if (
+    manifest.gatewaySettings !== null &&
+    manifest.gatewaySettings !== undefined
+  ) {
     keys.add(
       artifactRedisKey(
-        'enf',
+        'gs',
         manifest.workspaceId,
-        Number(manifest.enforcements)
+        Number(manifest.gatewaySettings)
       )
     );
   }
@@ -125,7 +129,7 @@ export async function publishWorkspace(
   try {
     await client.query('BEGIN');
     const wsRes = await client.query(
-      'SELECT id, release, enforcements FROM workspaces WHERE id = $1 FOR UPDATE',
+      'SELECT id, release FROM workspaces WHERE id = $1 FOR UPDATE',
       [workspaceId]
     );
     const ws = wsRes.rows[0];
@@ -152,7 +156,7 @@ export async function publishWorkspace(
       release: Number(ws.release ?? 0),
       routingConfigs: {},
       keys: {},
-      enforcements: null,
+      gatewaySettings: null,
       prices: null,
     };
     if ((manifest as any).prices === undefined) manifest.prices = null;
@@ -230,19 +234,27 @@ export async function publishWorkspace(
       }
     };
 
-    const compileAndStoreEnforcements = async () => {
+    const compileAndStoreGatewaySettings = async () => {
       const eRes = await client.query(
-        'SELECT enforcements FROM workspaces WHERE id = $1',
+        `SELECT w.gateway_settings AS workspace_settings,
+                o.gateway_settings AS org_settings
+         FROM workspaces w
+         JOIN organizations o ON o.id = w.org_id
+         WHERE w.id = $1`,
         [workspaceId]
       );
-      const artifact = compileEnforcementsArtifact({
+      const effective = resolveGatewaySettings(
+        eRes.rows[0]?.org_settings,
+        eRes.rows[0]?.workspace_settings
+      );
+      const artifact = compileGatewaySettingsArtifact({
         workspaceId,
         artifactVersion: release,
-        enforcements: eRes.rows[0]?.enforcements ?? {},
+        gatewaySettings: effective,
         policies: { rules: workspaceRules },
       });
-      await deps.store.putArtifact('enf', workspaceId, release, artifact);
-      manifest.enforcements = release;
+      await deps.store.putArtifact('gs', workspaceId, release, artifact);
+      manifest.gatewaySettings = release;
     };
 
     for (const job of jobsRes.rows) {
@@ -284,7 +296,7 @@ export async function publishWorkspace(
           await compileAndStoreKey(keyRow);
         }
       } else if (job.entity_type === 'policy') {
-        await compileAndStoreEnforcements();
+        await compileAndStoreGatewaySettings();
         await recompileAllKeys();
       } else if (job.entity_type === 'price') {
         const pRes = await client.query(
@@ -298,8 +310,8 @@ export async function publishWorkspace(
         });
         await deps.store.putArtifact('price', workspaceId, release, artifact);
         manifest.prices = release;
-      } else if (job.entity_type === 'enforcement') {
-        await compileAndStoreEnforcements();
+      } else if (job.entity_type === 'gateway_settings') {
+        await compileAndStoreGatewaySettings();
       }
     }
 

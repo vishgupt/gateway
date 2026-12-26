@@ -14,7 +14,7 @@ export interface Snapshot {
     release: number;
     routingConfigs: Record<string, number>;
     keys: Record<string, number>;
-    enforcements: number | null;
+    gatewaySettings: number | null;
     prices?: number | null;
   };
   lastCheckedAt: number;
@@ -75,10 +75,13 @@ export class WorkspaceSyncer {
         );
       }
     }
-    if (data.artifacts.enforcements && data.manifest.enforcements !== null) {
+    if (
+      data.artifacts.gatewaySettings &&
+      data.manifest.gatewaySettings !== null
+    ) {
       await this.opts.store.set(
-        artifactKey('enf', data.workspaceId, data.manifest.enforcements),
-        data.artifacts.enforcements
+        artifactKey('gs', data.workspaceId, data.manifest.gatewaySettings),
+        data.artifacts.gatewaySettings
       );
     }
     if (
@@ -112,11 +115,11 @@ export class WorkspaceSyncer {
     for (const [id, version] of Object.entries(manifest.keys)) {
       refs.push({ type: 'key', id, version });
     }
-    if (manifest.enforcements !== null) {
+    if (manifest.gatewaySettings !== null) {
       refs.push({
-        type: 'enf',
+        type: 'gs',
         id: manifest.workspaceId,
-        version: manifest.enforcements,
+        version: manifest.gatewaySettings,
       });
     }
     if (manifest.prices !== null && manifest.prices !== undefined) {

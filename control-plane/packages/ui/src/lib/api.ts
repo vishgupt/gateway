@@ -3,7 +3,8 @@ import type {
   Claims,
   RoutingConfigRecord,
   RoutingConfigVersion,
-  Enforcements,
+  GatewaySettings,
+  GatewaySettingsContext,
   MeResponse,
   ModelPrice,
   Organization,
@@ -185,9 +186,20 @@ export const api = {
       request<{ deleted: boolean }>('DELETE', `/v1/admin/model-prices/${id}`),
   },
 
-  enforcements: {
-    get: () => request<Enforcements>('GET', '/v1/admin/enforcements'),
-    put: (input: Enforcements) =>
-      request<Enforcements>('PUT', '/v1/admin/enforcements', input),
+  gatewaySettings: {
+    get: () =>
+      request<GatewaySettingsContext>('GET', '/v1/admin/gateway-settings'),
+    putDefaults: (input: GatewaySettings) =>
+      request<GatewaySettingsContext>(
+        'PUT',
+        '/v1/admin/gateway-settings/defaults',
+        input
+      ),
+    putWorkspace: (input: GatewaySettings) =>
+      request<GatewaySettingsContext>(
+        'PUT',
+        '/v1/admin/gateway-settings/workspace',
+        input
+      ),
   },
 };

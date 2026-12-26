@@ -28,8 +28,11 @@ export async function collectWorkspaceArtifactKeys(
     for (const [id, version] of Object.entries(manifest.keys ?? {})) {
       keys.add(artifactRedisKey('key', id, Number(version)));
     }
-    if (manifest.enforcements !== null && manifest.enforcements !== undefined) {
-      keys.add(artifactRedisKey('enf', wsId, Number(manifest.enforcements)));
+    if (
+      manifest.gatewaySettings !== null &&
+      manifest.gatewaySettings !== undefined
+    ) {
+      keys.add(artifactRedisKey('gs', wsId, Number(manifest.gatewaySettings)));
     }
     if (manifest.prices !== null && manifest.prices !== undefined) {
       keys.add(artifactRedisKey('price', wsId, Number(manifest.prices)));
