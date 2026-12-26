@@ -113,12 +113,11 @@ CREATE INDEX policies_workspace_idx ON policies (workspace_id);
 
 CREATE TABLE model_prices (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   provider TEXT NOT NULL,
   model TEXT NOT NULL,
   input_cost_per_million NUMERIC(18,6) NOT NULL DEFAULT 0,
   output_cost_per_million NUMERIC(18,6) NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE (workspace_id, provider, model)
+  UNIQUE (provider, model)
 );

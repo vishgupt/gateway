@@ -257,6 +257,19 @@ export async function publishWorkspace(
       manifest.gatewaySettings = release;
     };
 
+    const compileAndStorePrices = async () => {
+      const pRes = await client.query(
+        'SELECT provider, model, input_cost_per_million, output_cost_per_million FROM model_prices ORDER BY provider, model'
+      );
+      const artifact = compilePriceArtifact({
+        workspaceId,
+        artifactVersion: release,
+        prices: pRes.rows,
+      });
+      await deps.store.putArtifact('price', workspaceId, release, artifact);
+      manifest.prices = release;
+    };
+
     for (const job of jobsRes.rows) {
       if (job.entity_type === 'routing_config') {
         const cfg = allRoutingConfigs.find((c) => c.id === job.entity_id);
@@ -299,20 +312,14 @@ export async function publishWorkspace(
         await compileAndStoreGatewaySettings();
         await recompileAllKeys();
       } else if (job.entity_type === 'price') {
-        const pRes = await client.query(
-          'SELECT provider, model, input_cost_per_million, output_cost_per_million FROM model_prices WHERE workspace_id = $1',
-          [workspaceId]
-        );
-        const artifact = compilePriceArtifact({
-          workspaceId,
-          artifactVersion: release,
-          prices: pRes.rows,
-        });
-        await deps.store.putArtifact('price', workspaceId, release, artifact);
-        manifest.prices = release;
+        await compileAndStorePrices();
       } else if (job.entity_type === 'gateway_settings') {
         await compileAndStoreGatewaySettings();
       }
+    }
+
+    if (manifest.prices === null || manifest.prices === undefined) {
+      await compileAndStorePrices();
     }
 
     await deps.store.putManifest(workspaceId, release, manifest);

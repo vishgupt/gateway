@@ -124,7 +124,7 @@ describe('publisher policies and prices', () => {
     );
     expect(costRule.limit).toBe(99);
 
-    await prices.upsert(wsId, {
+    await prices.upsert({
       provider: 'openai',
       model: 'gpt-4o',
       input_cost_per_million: 2.5,
@@ -139,5 +139,54 @@ describe('publisher policies and prices', () => {
     expect(manifest3.prices).toBe(rel3);
     const priceArtifact = await store.getArtifact('price', wsId, rel3);
     expect(priceArtifact.prices[0].model).toBe('gpt-4o');
+  });
+
+  it('includes global price catalog on first publish of a new workspace', async () => {
+    if (!DB_URL) return;
+    const store = createArtifactStore(createMemoryKeyValue());
+    const prices = createModelPriceRepo(pool);
+    const providers = createProviderRepo(pool);
+    const routingConfigs = createRoutingConfigRepo(pool);
+    const apiKeys = createApiKeyRepo(pool);
+
+    await prices.upsert({
+      provider: 'openai',
+      model: 'gpt-4o',
+      input_cost_per_million: 2.5,
+      output_cost_per_million: 10,
+    });
+
+    const org = await pool.query(
+      "INSERT INTO organizations (name) VALUES ('o2') RETURNING id"
+    );
+    const ws = await pool.query(
+      "INSERT INTO workspaces (org_id, name) VALUES ($1,'w2') RETURNING id",
+      [org.rows[0].id]
+    );
+    const ws2 = ws.rows[0].id;
+    await providers.create(ws2, {
+      slug: '@openai-prod',
+      provider_type: 'openai',
+      credentials: { api_key: 'sk-1' },
+    });
+    const config = await routingConfigs.create(ws2, {
+      slug: 'pc-main',
+      config: { provider: '@openai-prod' },
+    });
+    await apiKeys.create(ws2, {
+      name: 'default',
+      default_routing_config_id: config.id,
+    });
+    await publishPendingOnce({ pool, store });
+
+    const manifest = await store.getManifest(ws2, 1);
+    expect(manifest?.prices).toBe(1);
+    const priceArtifact = await store.getArtifact('price', ws2, 1);
+    expect(priceArtifact.prices[0]).toMatchObject({
+      provider: 'openai',
+      model: 'gpt-4o',
+      inputCostPerMillion: 2.5,
+      outputCostPerMillion: 10,
+    });
   });
 });

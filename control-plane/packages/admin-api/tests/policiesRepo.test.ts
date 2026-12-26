@@ -67,22 +67,38 @@ describe('policies and model price repositories', () => {
     expect(await policies.get(wsId, created.id)).toBeNull();
   });
 
-  it('upserts, updates and deletes model prices', async () => {
+  it('manages global model prices and fans out price publish jobs', async () => {
     if (!DB_URL) return;
     const prices = createModelPriceRepo(pool);
-    const p = await prices.upsert(wsId, {
+    const orgId = (
+      await pool.query('SELECT org_id FROM workspaces WHERE id = $1', [wsId])
+    ).rows[0].org_id;
+    await pool.query(
+      "INSERT INTO workspaces (org_id, name) VALUES ($1, 'w2')",
+      [orgId]
+    );
+    await pool.query('DELETE FROM publish_jobs');
+
+    const p = await prices.upsert({
       provider: 'openai',
       model: 'gpt-4o',
       input_cost_per_million: 2.5,
       output_cost_per_million: 10,
     });
+    expect(p.provider).toBe('openai');
     expect(p.input_cost_per_million).toBe(2.5);
-    const updated = await prices.update(wsId, p.id, {
+
+    const jobs = await pool.query(
+      "SELECT * FROM publish_jobs WHERE entity_type = 'price'"
+    );
+    expect(jobs.rows.length).toBe(2);
+
+    const updated = await prices.update(p.id, {
       input_cost_per_million: 3,
     });
     expect(updated?.input_cost_per_million).toBe(3);
-    const list = await prices.list(wsId);
+    const list = await prices.list();
     expect(list.length).toBe(1);
-    expect(await prices.remove(wsId, p.id)).toBe(true);
+    expect(await prices.remove(p.id)).toBe(true);
   });
 });

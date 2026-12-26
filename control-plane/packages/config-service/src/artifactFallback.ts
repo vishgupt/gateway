@@ -145,8 +145,7 @@ export async function rebuildArtifact(
 
   if (type === 'price') {
     const pRes = await query(
-      'SELECT provider, model, input_cost_per_million, output_cost_per_million FROM model_prices WHERE workspace_id = $1',
-      [workspaceId]
+      'SELECT provider, model, input_cost_per_million, output_cost_per_million FROM model_prices ORDER BY provider, model'
     );
     const artifact = compilePriceArtifact({
       workspaceId,

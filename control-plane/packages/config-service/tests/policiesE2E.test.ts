@@ -69,7 +69,7 @@ describe('policies end-to-end', () => {
       limit_amount: 50,
       conditions: [{ key: 'api_key', value: [keyRecord.id] }],
     });
-    await modelPrices.upsert(wsId, {
+    await modelPrices.upsert({
       provider: 'openai',
       model: 'gpt-4o',
       input_cost_per_million: 2.5,

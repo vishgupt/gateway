@@ -68,7 +68,6 @@ export interface Policy {
 
 export interface ModelPrice {
   id: string;
-  workspace_id: string;
   provider: string;
   model: string;
   input_cost_per_million: number;

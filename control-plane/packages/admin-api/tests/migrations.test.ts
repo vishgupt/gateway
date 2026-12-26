@@ -55,6 +55,13 @@ describe('migrations', () => {
       const keyColNames = keyCols.rows.map((r) => r.column_name);
       expect(keyColNames).toContain('default_routing_config_id');
       expect(keyColNames).not.toContain('default_config_id');
+
+      const priceCols = await client.query(
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'model_prices'"
+      );
+      expect(priceCols.rows.map((r) => r.column_name)).not.toContain(
+        'workspace_id'
+      );
     } finally {
       await client.end();
     }
