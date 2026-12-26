@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { GatewaySettingsPage } from '../src/pages/GatewaySettingsPage';
 import { mockFetch, jsonBody } from './mockApi';
 
@@ -20,17 +21,9 @@ const context = {
 describe('GatewaySettingsPage', () => {
   beforeEach(() => localStorage.clear());
 
-  it('loads and saves organization defaults and workspace overrides', async () => {
-    const defaultPuts: any[] = [];
+  it('shows inherited defaults and saves workspace overrides', async () => {
     const workspacePuts: any[] = [];
     mockFetch((url, init) => {
-      if (
-        url === '/v1/admin/gateway-settings/defaults' &&
-        init?.method === 'PUT'
-      ) {
-        defaultPuts.push(jsonBody(init));
-        return { body: { data: context } };
-      }
       if (
         url === '/v1/admin/gateway-settings/workspace' &&
         init?.method === 'PUT'
@@ -43,20 +36,17 @@ describe('GatewaySettingsPage', () => {
       }
       return { body: { data: {} } };
     });
-    render(<GatewaySettingsPage />);
-    const timeoutInput = (await screen.findByLabelText(
-      'Request timeout cap (ms)'
-    )) as HTMLInputElement;
-    await waitFor(() => expect(timeoutInput.value).toBe('5000'));
-    fireEvent.click(screen.getByLabelText('Gateway lockout'));
-    fireEvent.click(screen.getByRole('button', { name: /save defaults/i }));
-    await waitFor(() => expect(defaultPuts.length).toBe(1));
-    expect(defaultPuts[0]).toEqual({
-      gateway_lockout: true,
-      debug_log: true,
-      request_timeout_ms: 5000,
-    });
-
+    render(
+      <MemoryRouter>
+        <GatewaySettingsPage />
+      </MemoryRouter>
+    );
+    expect(
+      await screen.findByText('Inherited from organization')
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Edit organization defaults →')
+    ).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Gateway lockout override'), {
       target: { value: 'disabled' },
     });

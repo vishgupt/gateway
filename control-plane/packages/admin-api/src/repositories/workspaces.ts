@@ -112,6 +112,29 @@ export function createWorkspaceRepo(pool: {
       }
     },
 
+    async getOrgGatewaySettings(orgId: string): Promise<{
+      defaults: Record<string, any>;
+      workspaceCount: number;
+      overrideCount: number;
+    } | null> {
+      const res = await pool.query(
+        `SELECT o.id, o.gateway_settings AS defaults,
+                (SELECT COUNT(*)::int FROM workspaces w WHERE w.org_id = o.id) AS workspace_count,
+                (SELECT COUNT(*)::int FROM workspaces w
+                 WHERE w.org_id = o.id AND w.gateway_settings <> '{}'::jsonb) AS override_count
+         FROM organizations o
+         WHERE o.id = $1`,
+        [orgId]
+      );
+      const row = res.rows[0];
+      if (!row) return null;
+      return {
+        defaults: row.defaults ?? {},
+        workspaceCount: Number(row.workspace_count ?? 0),
+        overrideCount: Number(row.override_count ?? 0),
+      };
+    },
+
     async setOrgGatewaySettings(
       orgId: string,
       settings: Record<string, any>

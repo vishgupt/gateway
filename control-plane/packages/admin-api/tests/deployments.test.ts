@@ -15,6 +15,7 @@ describe('workspace deployments', () => {
   let app: ReturnType<typeof createAdminApp>;
   let token: string;
   let wsId: string;
+  let orgId: string;
 
   beforeAll(async () => {
     process.env.ADMIN_JWT_SECRET = 'test-secret';
@@ -27,6 +28,7 @@ describe('workspace deployments', () => {
     const org = await client.query(
       "INSERT INTO organizations (name) VALUES ('org') RETURNING id"
     );
+    orgId = org.rows[0].id;
     const ws = await client.query(
       "INSERT INTO workspaces (org_id, name) VALUES ($1,'ws') RETURNING id",
       [org.rows[0].id]
@@ -151,7 +153,7 @@ describe('workspace deployments', () => {
 
     expect(
       (
-        await app.request('/v1/admin/gateway-settings/defaults', {
+        await app.request(`/v1/admin/organizations/${orgId}/gateway-settings`, {
           method: 'PUT',
           headers: headers(),
           body: JSON.stringify({
@@ -303,7 +305,7 @@ describe('workspace deployments', () => {
     expect((await json(deploy2)).version).toBe(2);
 
     // Org/global changes are resolved on the next manual deploy.
-    await app.request('/v1/admin/gateway-settings/defaults', {
+    await app.request(`/v1/admin/organizations/${orgId}/gateway-settings`, {
       method: 'PUT',
       headers: headers(),
       body: JSON.stringify({ gateway_lockout: true, debug_log: true }),

@@ -1,14 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import {
-  ArrowRightLeft,
-  FolderKanban,
-  Pencil,
-  Plus,
-  Trash2,
-} from 'lucide-react';
+import { ArrowRight, FolderKanban, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useLoad } from '../lib/useLoad';
 import { useOptionalAuth } from '../lib/auth';
+import { useOptionalScope } from '../lib/scope';
 import type { Organization, Workspace } from '../lib/types';
 import {
   Badge,
@@ -33,8 +28,13 @@ export function WorkspacesPage() {
   const { data, error, loading, reload } = useLoad(() =>
     Promise.all([api.workspaces.list(), api.organizations.list()])
   );
-  const workspaces = data?.[0] ?? [];
+  const allWorkspaces = data?.[0] ?? [];
   const organizations: Organization[] = data?.[1] ?? [];
+  const scope = useOptionalScope();
+  const orgFilter = scope?.selectedOrgId || organizations[0]?.id || '';
+  const workspaces = orgFilter
+    ? allWorkspaces.filter((w) => w.organizationId === orgFilter)
+    : allWorkspaces;
   const authCtx = useOptionalAuth();
   const [actionError, setActionError] = useState<string | null>(null);
   const [modal, setModal] = useState<{
@@ -51,6 +51,7 @@ export function WorkspacesPage() {
     setModal({ open: true, editing });
     setOrgId(
       editing?.organizationId ||
+        scope?.selectedOrgId ||
         authCtx?.organization?.id ||
         organizations[0]?.id ||
         ''
@@ -96,14 +97,6 @@ export function WorkspacesPage() {
       reload();
     } catch (err: any) {
       setActionError(err?.message ?? 'Delete failed');
-    }
-  };
-
-  const onSwitch = async (workspace: Workspace) => {
-    try {
-      await authCtx?.switchWorkspace(workspace.id);
-    } catch (err: any) {
-      setActionError(err?.message ?? 'Switch failed');
     }
   };
 
@@ -156,7 +149,11 @@ export function WorkspacesPage() {
                         <FolderKanban size={15} />
                       </div>
                       {w.name}
-                      {active && <Badge tone="green">active</Badge>}
+                      {active && (
+                        <Badge tone={scope ? 'emerald' : 'green'}>
+                          {scope ? 'current' : 'active'}
+                        </Badge>
+                      )}
                     </div>
                   </Td>
                   <Td className="text-slate-600">{w.organizationName}</Td>
@@ -165,14 +162,16 @@ export function WorkspacesPage() {
                   </Td>
                   <Td className="text-right">
                     <div className="inline-flex gap-1.5">
-                      {!active && (
+                      {scope && (
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => onSwitch(w)}
+                          onClick={() => {
+                            void scope.openWorkspace(w);
+                          }}
                         >
-                          <ArrowRightLeft size={13} />
-                          Switch
+                          <ArrowRight size={13} />
+                          Open
                         </Button>
                       )}
                       <Button
@@ -221,7 +220,7 @@ export function WorkspacesPage() {
             <Field label="Organization">
               <Select
                 value={orgId}
-                disabled={Boolean(modal.editing)}
+                disabled={Boolean(modal.editing) || Boolean(scope)}
                 onChange={(e) => setOrgId(e.target.value)}
               >
                 {organizations.map((o) => (

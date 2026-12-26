@@ -6,6 +6,7 @@ import {
   CircleDollarSign,
   FileJson2,
   FolderKanban,
+  Globe,
   KeyRound,
   LayoutDashboard,
   LogOut,
@@ -17,47 +18,104 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { useOptionalDeploy } from '../lib/deploy';
+import { useScope, type ScopeView } from '../lib/scope';
+import { ScopeSwitcher } from './ScopeSwitcher';
+import { ScopeBar } from './ScopeBar';
 import { Badge, Button, Select, cn } from './ui';
 
-const navSections = [
-  {
-    label: 'Platform',
-    items: [
-      { to: '/overview', label: 'Overview', icon: LayoutDashboard },
-      { to: '/deployments', label: 'Deployments', icon: Rocket },
-    ],
-  },
-  {
-    label: 'Tenancy',
-    items: [
-      { to: '/organizations', label: 'Organizations', icon: Building2 },
-      { to: '/workspaces', label: 'Workspaces', icon: FolderKanban },
-    ],
-  },
-  {
-    label: 'Gateway',
-    items: [
-      { to: '/providers', label: 'Providers', icon: Plug },
-      { to: '/routing-configs', label: 'Routing Configs', icon: FileJson2 },
-      { to: '/guardrails', label: 'Guardrails', icon: ShieldCheck },
-      { to: '/api-keys', label: 'API Keys', icon: KeyRound },
-    ],
-  },
-  {
-    label: 'Governance',
-    items: [
-      { to: '/policies', label: 'Policies', icon: SlidersHorizontal },
-      { to: '/model-prices', label: 'Model Prices', icon: CircleDollarSign },
-      {
-        to: '/gateway-settings',
-        label: 'Gateway Settings',
-        icon: SlidersHorizontal,
-      },
-    ],
-  },
-];
+const navByView: Record<
+  ScopeView,
+  Array<{
+    label: string;
+    items: Array<{ to: string; label: string; icon: any }>;
+  }>
+> = {
+  global: [
+    {
+      label: 'Platform',
+      items: [
+        { to: '/global/overview', label: 'Overview', icon: LayoutDashboard },
+        {
+          to: '/global/organizations',
+          label: 'Organizations',
+          icon: Building2,
+        },
+        {
+          to: '/global/model-prices',
+          label: 'Model Prices',
+          icon: CircleDollarSign,
+        },
+      ],
+    },
+  ],
+  organization: [
+    {
+      label: 'Organization',
+      items: [
+        { to: '/org/overview', label: 'Overview', icon: LayoutDashboard },
+        { to: '/org/workspaces', label: 'Workspaces', icon: FolderKanban },
+        {
+          to: '/org/gateway-defaults',
+          label: 'Gateway Defaults',
+          icon: SlidersHorizontal,
+        },
+      ],
+    },
+  ],
+  workspace: [
+    {
+      label: 'Workspace',
+      items: [
+        { to: '/workspace/overview', label: 'Overview', icon: LayoutDashboard },
+        { to: '/workspace/deployments', label: 'Deployments', icon: Rocket },
+      ],
+    },
+    {
+      label: 'Configuration',
+      items: [
+        {
+          to: '/workspace/routing-configs',
+          label: 'Routing Configs',
+          icon: FileJson2,
+        },
+        {
+          to: '/workspace/guardrails',
+          label: 'Guardrails',
+          icon: ShieldCheck,
+        },
+        { to: '/workspace/providers', label: 'Providers', icon: Plug },
+        { to: '/workspace/api-keys', label: 'API Keys', icon: KeyRound },
+      ],
+    },
+    {
+      label: 'Governance',
+      items: [
+        {
+          to: '/workspace/policies',
+          label: 'Policies',
+          icon: SlidersHorizontal,
+        },
+        {
+          to: '/workspace/gateway-settings',
+          label: 'Gateway Settings',
+          icon: SlidersHorizontal,
+        },
+      ],
+    },
+  ],
+};
 
-const allItems = navSections.flatMap((s) => s.items);
+const scopeLabels: Record<ScopeView, string> = {
+  global: 'Global',
+  organization: 'Organization',
+  workspace: 'Workspace',
+};
+
+const scopeText: Record<ScopeView, string> = {
+  global: 'text-indigo-700',
+  organization: 'text-sky-700',
+  workspace: 'text-emerald-700',
+};
 
 function BrandMark({ className = '' }: { className?: string }) {
   return (
@@ -73,44 +131,34 @@ function BrandMark({ className = '' }: { className?: string }) {
 }
 
 export function Layout() {
+  const { auth, organization, organizations, workspace, logout } = useAuth();
   const {
-    auth,
-    organization,
-    organizations,
-    workspaces,
-    switchWorkspace,
-    logout,
-  } = useAuth();
+    view,
+    selectedOrgId,
+    selectedOrganization,
+    selectOrg,
+    selectWorkspace,
+    orgWorkspaces,
+  } = useScope();
   const location = useLocation();
   const deployCtx = useOptionalDeploy();
   const [switching, setSwitching] = useState(false);
+  const navSections = navByView[view];
+  const allItems = navSections.flatMap((s) => s.items);
   const currentItem = allItems.find((i) => location.pathname === i.to);
-
-  const rememberedOrg =
-    (typeof localStorage !== 'undefined' &&
-      localStorage.getItem('portkey_admin_org_id')) ||
-    '';
-  const activeOrgId =
-    organization?.id ||
-    (organizations.some((o) => o.id === rememberedOrg)
-      ? rememberedOrg
-      : organizations[0]?.id ?? '');
-  const orgWorkspaces = workspaces.filter(
-    (w) => w.organizationId === activeOrgId
-  );
+  const contextName =
+    view === 'organization'
+      ? selectedOrganization?.name ?? organization?.name
+      : view === 'workspace'
+        ? workspace?.name
+        : null;
 
   const onOrgChange = async (orgId: string) => {
-    localStorage.setItem('portkey_admin_org_id', orgId);
-    const list = workspaces.filter((w) => w.organizationId === orgId);
-    if (!list.length) return;
-    const target = list.find((w) => w.id === auth?.workspaceId) ?? list[0];
-    if (target.id !== auth?.workspaceId) {
-      setSwitching(true);
-      try {
-        await switchWorkspace(target.id);
-      } finally {
-        setSwitching(false);
-      }
+    setSwitching(true);
+    try {
+      await selectOrg(orgId);
+    } finally {
+      setSwitching(false);
     }
   };
 
@@ -118,7 +166,7 @@ export function Layout() {
     if (workspaceId === auth?.workspaceId) return;
     setSwitching(true);
     try {
-      await switchWorkspace(workspaceId);
+      await selectWorkspace(workspaceId);
     } finally {
       setSwitching(false);
     }
@@ -137,6 +185,10 @@ export function Layout() {
               Control Plane
             </div>
           </div>
+        </div>
+
+        <div className="border-b border-white/5 px-3 py-3">
+          <ScopeSwitcher />
         </div>
 
         <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-5">
@@ -183,15 +235,27 @@ export function Layout() {
         <div className="border-t border-white/5 p-3">
           <div className="rounded-xl bg-white/5 p-3">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800 text-xs font-semibold text-slate-200">
-                {organization?.name?.slice(0, 1).toUpperCase() ?? 'G'}
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-800 text-slate-200">
+                {view === 'global' ? (
+                  <Globe size={15} />
+                ) : view === 'organization' ? (
+                  <Building2 size={15} />
+                ) : (
+                  <FolderKanban size={15} />
+                )}
               </div>
               <div className="min-w-0 flex-1">
                 <div className="truncate text-xs font-medium text-white">
-                  {organization?.name ?? 'No organization'}
+                  {view === 'global'
+                    ? 'Platform'
+                    : view === 'organization'
+                      ? selectedOrganization?.name ?? 'Organization'
+                      : organization?.name ?? 'Organization'}
                 </div>
                 <div className="truncate text-[11px] text-slate-400">
-                  {auth?.role ?? 'admin'}
+                  {view === 'workspace'
+                    ? workspace?.name ?? 'Workspace'
+                    : auth?.role ?? 'admin'}
                 </div>
               </div>
             </div>
@@ -201,32 +265,47 @@ export function Layout() {
 
       <div className="flex min-h-screen flex-col md:pl-60">
         <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/85 backdrop-blur">
-          <div className="flex h-16 items-center gap-3 px-4 md:px-8">
+          <div className="flex min-h-16 flex-wrap items-center gap-2 px-4 py-2 md:px-8">
             <div className="flex items-center gap-2 md:hidden">
               <BrandMark />
               <span className="text-sm font-semibold text-slate-900">
                 Gateway
               </span>
             </div>
-            <div className="hidden items-center gap-1.5 text-sm md:flex">
+            <div className="hidden min-w-0 items-center gap-1.5 text-sm md:flex">
               <span className="text-slate-400">Console</span>
+              <ChevronRight size={14} className="text-slate-300" />
+              <span className={cn('font-medium', scopeText[view])}>
+                {scopeLabels[view]}
+              </span>
+              {contextName && (
+                <>
+                  <ChevronRight size={14} className="text-slate-300" />
+                  <span className="max-w-40 truncate text-slate-600">
+                    {contextName}
+                  </span>
+                </>
+              )}
               <ChevronRight size={14} className="text-slate-300" />
               <span className="font-medium text-slate-900">
                 {currentItem?.label ?? 'Overview'}
               </span>
             </div>
 
-            <div className="ml-auto flex items-center gap-2">
-              <div className="flex items-center gap-2">
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              {view !== 'global' && (
                 <div>
                   <span className="mb-0.5 hidden text-[10px] font-semibold uppercase tracking-wider text-slate-400 sm:block">
                     Organization
                   </span>
                   <Select
                     aria-label="Organization"
-                    className="w-36 sm:w-44"
-                    value={activeOrgId}
-                    onChange={(e) => onOrgChange(e.target.value)}
+                    className="w-32 sm:w-40"
+                    value={selectedOrgId ?? ''}
+                    disabled={switching}
+                    onChange={(e) => {
+                      void onOrgChange(e.target.value);
+                    }}
                   >
                     {organizations.map((o) => (
                       <option key={o.id} value={o.id}>
@@ -235,16 +314,20 @@ export function Layout() {
                     ))}
                   </Select>
                 </div>
+              )}
+              {view === 'workspace' && (
                 <div>
                   <span className="mb-0.5 hidden text-[10px] font-semibold uppercase tracking-wider text-slate-400 sm:block">
                     Workspace
                   </span>
                   <Select
                     aria-label="Workspace"
-                    className="w-40 sm:w-48"
+                    className="w-36 sm:w-44"
                     value={auth?.workspaceId ?? ''}
                     disabled={switching}
-                    onChange={(e) => onWorkspaceChange(e.target.value)}
+                    onChange={(e) => {
+                      void onWorkspaceChange(e.target.value);
+                    }}
                   >
                     {orgWorkspaces.map((w) => (
                       <option key={w.id} value={w.id}>
@@ -253,9 +336,9 @@ export function Layout() {
                     ))}
                   </Select>
                 </div>
-              </div>
-              {deployCtx?.status && (
-                <div className="hidden items-center gap-1.5 md:flex">
+              )}
+              {view === 'workspace' && deployCtx?.status && (
+                <div className="hidden items-center gap-1.5 lg:flex">
                   {deployCtx.status.active ? (
                     <Badge tone="green">
                       Live v{deployCtx.status.active.version}
@@ -268,7 +351,7 @@ export function Layout() {
                   )}
                 </div>
               )}
-              {deployCtx && (
+              {view === 'workspace' && deployCtx && (
                 <Button
                   variant="primary"
                   size="sm"
@@ -283,7 +366,7 @@ export function Layout() {
                 </Button>
               )}
               {auth && (
-                <Badge tone="indigo" className="hidden lg:inline-flex">
+                <Badge tone="indigo" className="hidden xl:inline-flex">
                   {auth.role}
                 </Badge>
               )}
@@ -299,8 +382,9 @@ export function Layout() {
             </div>
           </div>
 
-          <div className="border-t border-slate-100 md:hidden">
-            <nav className="flex gap-1 overflow-x-auto px-3 py-2">
+          <div className="border-t border-slate-100 px-3 py-2 md:hidden">
+            <ScopeSwitcher />
+            <nav className="mt-2 flex gap-1 overflow-x-auto">
               {allItems.map((item) => {
                 const Icon = item.icon;
                 return (
@@ -326,6 +410,7 @@ export function Layout() {
         </header>
 
         <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 md:px-8 md:py-8">
+          <ScopeBar />
           <Outlet />
         </main>
       </div>

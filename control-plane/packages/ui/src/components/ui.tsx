@@ -150,7 +150,7 @@ export function Badge({
   className = '',
 }: {
   children: ReactNode;
-  tone?: 'gray' | 'green' | 'red' | 'amber' | 'indigo';
+  tone?: 'gray' | 'green' | 'red' | 'amber' | 'indigo' | 'sky' | 'emerald';
   className?: string;
 }) {
   const tones = {
@@ -159,6 +159,8 @@ export function Badge({
     red: 'bg-red-50 text-red-700 ring-red-600/10',
     amber: 'bg-amber-50 text-amber-800 ring-amber-600/10',
     indigo: 'bg-indigo-50 text-indigo-700 ring-indigo-600/10',
+    sky: 'bg-sky-50 text-sky-700 ring-sky-600/10',
+    emerald: 'bg-emerald-50 text-emerald-700 ring-emerald-600/10',
   };
   return (
     <span

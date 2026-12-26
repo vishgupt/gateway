@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import { Building2, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowRight, Building2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useLoad } from '../lib/useLoad';
 import { useOptionalAuth } from '../lib/auth';
+import { useOptionalScope } from '../lib/scope';
 import type { Organization } from '../lib/types';
 import {
   Badge,
@@ -27,6 +28,7 @@ export function OrganizationsPage() {
     api.organizations.list()
   );
   const authCtx = useOptionalAuth();
+  const scope = useOptionalScope();
   const [actionError, setActionError] = useState<string | null>(null);
   const [modal, setModal] = useState<{
     open: boolean;
@@ -101,7 +103,7 @@ export function OrganizationsPage() {
     <div>
       <PageHeader
         title="Organizations"
-        description="Top-level tenants that group workspaces and resources."
+        description="All organizations on this gateway. Open one to manage its workspaces and gateway defaults."
         icon={<Building2 size={18} />}
         action={
           <Button onClick={() => openModal(null)}>
@@ -156,6 +158,14 @@ export function OrganizationsPage() {
                 </Td>
                 <Td className="text-right">
                   <div className="inline-flex gap-1.5">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => scope?.openOrganization(org.id)}
+                    >
+                      <ArrowRight size={13} />
+                      Open
+                    </Button>
                     <Button
                       variant="outline"
                       size="sm"

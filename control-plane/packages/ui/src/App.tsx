@@ -1,18 +1,22 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './lib/auth';
 import { DeployProvider } from './lib/deploy';
+import { ScopeProvider } from './lib/scope';
 import { Layout } from './components/Layout';
 import { LoginPage } from './pages/LoginPage';
+import { GlobalOverviewPage } from './pages/GlobalOverviewPage';
+import { OrgOverviewPage } from './pages/OrgOverviewPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { ProvidersPage } from './pages/ProvidersPage';
 import { RoutingConfigsPage } from './pages/RoutingConfigsPage';
+import { GuardrailsPage } from './pages/GuardrailsPage';
 import { ApiKeysPage } from './pages/ApiKeysPage';
 import { PoliciesPage } from './pages/PoliciesPage';
 import { ModelPricesPage } from './pages/ModelPricesPage';
 import { GatewaySettingsPage } from './pages/GatewaySettingsPage';
+import { OrgGatewayDefaultsPage } from './pages/OrgGatewayDefaultsPage';
 import { OrganizationsPage } from './pages/OrganizationsPage';
 import { WorkspacesPage } from './pages/WorkspacesPage';
-import { GuardrailsPage } from './pages/GuardrailsPage';
 import { DeploymentsPage } from './pages/DeploymentsPage';
 
 function ProtectedLayout() {
@@ -29,19 +33,33 @@ export function AppRoutes() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route element={<ProtectedLayout />}>
-        <Route path="/overview" element={<OverviewPage />} />
-        <Route path="/organizations" element={<OrganizationsPage />} />
-        <Route path="/workspaces" element={<WorkspacesPage />} />
-        <Route path="/providers" element={<ProvidersPage />} />
-        <Route path="/routing-configs" element={<RoutingConfigsPage />} />
-        <Route path="/guardrails" element={<GuardrailsPage />} />
-        <Route path="/deployments" element={<DeploymentsPage />} />
-        <Route path="/api-keys" element={<ApiKeysPage />} />
-        <Route path="/policies" element={<PoliciesPage />} />
-        <Route path="/model-prices" element={<ModelPricesPage />} />
-        <Route path="/gateway-settings" element={<GatewaySettingsPage />} />
+        <Route path="/global/overview" element={<GlobalOverviewPage />} />
+        <Route path="/global/organizations" element={<OrganizationsPage />} />
+        <Route path="/global/model-prices" element={<ModelPricesPage />} />
+
+        <Route path="/org/overview" element={<OrgOverviewPage />} />
+        <Route path="/org/workspaces" element={<WorkspacesPage />} />
+        <Route
+          path="/org/gateway-defaults"
+          element={<OrgGatewayDefaultsPage />}
+        />
+
+        <Route path="/workspace/overview" element={<OverviewPage />} />
+        <Route path="/workspace/deployments" element={<DeploymentsPage />} />
+        <Route
+          path="/workspace/routing-configs"
+          element={<RoutingConfigsPage />}
+        />
+        <Route path="/workspace/guardrails" element={<GuardrailsPage />} />
+        <Route path="/workspace/providers" element={<ProvidersPage />} />
+        <Route path="/workspace/api-keys" element={<ApiKeysPage />} />
+        <Route path="/workspace/policies" element={<PoliciesPage />} />
+        <Route
+          path="/workspace/gateway-settings"
+          element={<GatewaySettingsPage />}
+        />
       </Route>
-      <Route path="*" element={<Navigate to="/overview" replace />} />
+      <Route path="*" element={<Navigate to="/workspace/overview" replace />} />
     </Routes>
   );
 }
@@ -51,7 +69,9 @@ export default function App() {
     <AuthProvider>
       <DeployProvider>
         <BrowserRouter>
-          <AppRoutes />
+          <ScopeProvider>
+            <AppRoutes />
+          </ScopeProvider>
         </BrowserRouter>
       </DeployProvider>
     </AuthProvider>

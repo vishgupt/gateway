@@ -10,6 +10,7 @@ describe('gateway settings routes', () => {
   let app: ReturnType<typeof createAdminApp>;
   let token: string;
   let wsId: string;
+  let orgId: string;
 
   beforeAll(async () => {
     process.env.ADMIN_JWT_SECRET = 'test-secret';
@@ -20,6 +21,7 @@ describe('gateway settings routes', () => {
     const org = await client.query(
       "INSERT INTO organizations (name) VALUES ('o') RETURNING id"
     );
+    orgId = org.rows[0].id;
     const ws = await client.query(
       "INSERT INTO workspaces (org_id, name) VALUES ($1,'w') RETURNING id",
       [org.rows[0].id]
@@ -55,15 +57,18 @@ describe('gateway settings routes', () => {
       effective: {},
     });
 
-    const bad = await app.request('/v1/admin/gateway-settings/defaults', {
-      method: 'PUT',
-      headers: headers(),
-      body: JSON.stringify({ request_timeout_ms: -5 }),
-    });
+    const bad = await app.request(
+      `/v1/admin/organizations/${orgId}/gateway-settings`,
+      {
+        method: 'PUT',
+        headers: headers(),
+        body: JSON.stringify({ request_timeout_ms: -5 }),
+      }
+    );
     expect(bad.status).toBe(400);
 
     const putDefaults = await app.request(
-      '/v1/admin/gateway-settings/defaults',
+      `/v1/admin/organizations/${orgId}/gateway-settings`,
       {
         method: 'PUT',
         headers: headers(),
@@ -81,12 +86,8 @@ describe('gateway settings routes', () => {
       request_timeout_ms: 5000,
       debug_log: true,
     });
-    expect(defaultsBody.workspace).toEqual({});
-    expect(defaultsBody.effective).toEqual({
-      gateway_lockout: true,
-      request_timeout_ms: 5000,
-      debug_log: true,
-    });
+    expect(defaultsBody.workspaceCount).toBe(1);
+    expect(defaultsBody.overrideCount).toBe(0);
 
     const putWorkspace = await app.request(
       '/v1/admin/gateway-settings/workspace',

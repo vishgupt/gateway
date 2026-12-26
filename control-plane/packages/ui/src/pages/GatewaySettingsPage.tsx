@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { Save, SlidersHorizontal } from 'lucide-react';
 import { api } from '../lib/api';
 import { useLoad } from '../lib/useLoad';
@@ -13,7 +14,6 @@ import {
   PageHeader,
   Select,
   SuccessBanner,
-  Toggle,
 } from '../components/ui';
 
 type OverrideMode = 'inherit' | 'enabled' | 'disabled';
@@ -35,39 +35,32 @@ function parsePositive(
   return { value: parsed };
 }
 
+function SettingRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-center justify-between gap-3 py-1.5 text-sm">
+      <span className="text-slate-500">{label}</span>
+      <span className="font-medium text-slate-900">{value}</span>
+    </div>
+  );
+}
+
 export function GatewaySettingsPage() {
   const { data, error, loading, reload } = useLoad(() =>
     api.gatewaySettings.get()
   );
-  const [defaultLockout, setDefaultLockout] = useState(false);
-  const [defaultDebugLog, setDefaultDebugLog] = useState(false);
-  const [defaultTimeout, setDefaultTimeout] = useState('');
-  const [defaultCacheTtl, setDefaultCacheTtl] = useState('');
   const [wsLockoutMode, setWsLockoutMode] = useState<OverrideMode>('inherit');
   const [wsDebugLogMode, setWsDebugLogMode] = useState<OverrideMode>('inherit');
   const [wsTimeoutOverride, setWsTimeoutOverride] = useState(false);
   const [wsTimeout, setWsTimeout] = useState('');
   const [wsCacheOverride, setWsCacheOverride] = useState(false);
   const [wsCacheTtl, setWsCacheTtl] = useState('');
-  const [savingDefaults, setSavingDefaults] = useState(false);
   const [savingWorkspace, setSavingWorkspace] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
 
   useEffect(() => {
     if (!data) return;
-    const defaults = data.defaults ?? {};
     const workspace = data.workspace ?? {};
-    setDefaultLockout(Boolean(defaults.gateway_lockout));
-    setDefaultDebugLog(Boolean(defaults.debug_log));
-    setDefaultTimeout(
-      defaults.request_timeout_ms !== undefined
-        ? String(defaults.request_timeout_ms)
-        : ''
-    );
-    setDefaultCacheTtl(
-      defaults.cache_ttl_ms !== undefined ? String(defaults.cache_ttl_ms) : ''
-    );
     setWsLockoutMode(modeFromValue(workspace.gateway_lockout));
     setWsDebugLogMode(modeFromValue(workspace.debug_log));
     const hasTimeout = workspace.request_timeout_ms !== undefined;
@@ -77,40 +70,6 @@ export function GatewaySettingsPage() {
     setWsCacheOverride(hasCache);
     setWsCacheTtl(hasCache ? String(workspace.cache_ttl_ms) : '');
   }, [data]);
-
-  const onSaveDefaults = async (e: FormEvent) => {
-    e.preventDefault();
-    setActionError(null);
-    setSaved(null);
-    const timeout = parsePositive(defaultTimeout, 'Request timeout cap');
-    if (timeout.error) {
-      setActionError(timeout.error);
-      return;
-    }
-    const cache = parsePositive(defaultCacheTtl, 'Cache TTL cap');
-    if (cache.error) {
-      setActionError(cache.error);
-      return;
-    }
-    const payload: GatewaySettings = {
-      gateway_lockout: defaultLockout,
-      debug_log: defaultDebugLog,
-      ...(timeout.value !== undefined
-        ? { request_timeout_ms: timeout.value }
-        : {}),
-      ...(cache.value !== undefined ? { cache_ttl_ms: cache.value } : {}),
-    };
-    setSavingDefaults(true);
-    try {
-      await api.gatewaySettings.putDefaults(payload);
-      setSaved('Organization defaults saved.');
-      reload();
-    } catch (err: any) {
-      setActionError(err?.message ?? 'Save failed');
-    } finally {
-      setSavingDefaults(false);
-    }
-  };
 
   const onSaveWorkspace = async (e: FormEvent) => {
     e.preventDefault();
@@ -142,7 +101,7 @@ export function GatewaySettingsPage() {
     setSavingWorkspace(true);
     try {
       await api.gatewaySettings.putWorkspace(payload);
-      setSaved('Workspace overrides saved.');
+      setSaved('Workspace overrides saved to draft.');
       reload();
     } catch (err: any) {
       setActionError(err?.message ?? 'Save failed');
@@ -151,18 +110,21 @@ export function GatewaySettingsPage() {
     }
   };
 
+  const defaults = data?.defaults ?? {};
   const effective = data?.effective ?? {};
+  const defaultValue = (key: keyof GatewaySettings, suffix = '') =>
+    defaults[key] !== undefined ? `${defaults[key]}${suffix}` : 'Not set';
 
   return (
     <div>
       <PageHeader
         title="Gateway Settings"
-        description="Organization defaults with per-workspace overrides. Changes apply on the next deployment."
+        description="Workspace overrides of organization gateway defaults."
         icon={<SlidersHorizontal size={18} />}
       />
       <ErrorBanner message={error ?? actionError} />
       <SuccessBanner message={saved} />
-      {loading ? (
+      {loading && !data ? (
         <LoadingState />
       ) : (
         <div className="space-y-6">
@@ -207,54 +169,36 @@ export function GatewaySettingsPage() {
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
             <Card>
               <h2 className="text-sm font-semibold text-slate-900">
-                Organization defaults
+                Inherited from organization
               </h2>
               <p className="mt-1 text-sm text-slate-500">
-                Applied to every workspace in this organization unless
-                overridden.
+                Read-only defaults. Use Workspace overrides to replace any field
+                for this workspace.
               </p>
-              <form onSubmit={onSaveDefaults} className="mt-5 space-y-5">
-                <div className="space-y-2.5">
-                  <Toggle
-                    checked={defaultLockout}
-                    onChange={setDefaultLockout}
-                    label="Gateway lockout"
-                    description="Block all requests in workspaces that inherit this default."
-                  />
-                  <Toggle
-                    checked={defaultDebugLog}
-                    onChange={setDefaultDebugLog}
-                    label="Debug log"
-                    description="Enable verbose request diagnostics by default."
-                  />
-                </div>
-                <div className="grid grid-cols-1 gap-4 border-t border-slate-100 pt-5 sm:grid-cols-2">
-                  <Field label="Request timeout cap (ms)">
-                    <Input
-                      type="number"
-                      min="0"
-                      value={defaultTimeout}
-                      onChange={(e) => setDefaultTimeout(e.target.value)}
-                      placeholder="No cap"
-                    />
-                  </Field>
-                  <Field label="Cache TTL cap (ms)">
-                    <Input
-                      type="number"
-                      min="0"
-                      value={defaultCacheTtl}
-                      onChange={(e) => setDefaultCacheTtl(e.target.value)}
-                      placeholder="No cap"
-                    />
-                  </Field>
-                </div>
-                <div className="border-t border-slate-100 pt-5">
-                  <Button type="submit" disabled={savingDefaults}>
-                    <Save size={15} />
-                    Save defaults
-                  </Button>
-                </div>
-              </form>
+              <div className="mt-4 divide-y divide-slate-100">
+                <SettingRow
+                  label="Gateway lockout"
+                  value={defaults.gateway_lockout ? 'Enabled' : 'Disabled'}
+                />
+                <SettingRow
+                  label="Debug log"
+                  value={defaults.debug_log ? 'Enabled' : 'Disabled'}
+                />
+                <SettingRow
+                  label="Request timeout cap"
+                  value={defaultValue('request_timeout_ms', ' ms')}
+                />
+                <SettingRow
+                  label="Cache TTL cap"
+                  value={defaultValue('cache_ttl_ms', ' ms')}
+                />
+              </div>
+              <Link
+                to="/org/gateway-defaults"
+                className="mt-4 inline-flex text-xs font-medium text-sky-700 hover:text-sky-900"
+              >
+                Edit organization defaults →
+              </Link>
             </Card>
 
             <Card>
@@ -262,8 +206,8 @@ export function GatewaySettingsPage() {
                 Workspace overrides
               </h2>
               <p className="mt-1 text-sm text-slate-500">
-                Only fields set here replace organization defaults for this
-                workspace. Saved as draft until deployed.
+                Saved as draft. They apply to this workspace on the next
+                deployment.
               </p>
               <form onSubmit={onSaveWorkspace} className="mt-5 space-y-4">
                 <Field label="Gateway lockout override">
@@ -274,8 +218,8 @@ export function GatewaySettingsPage() {
                     }
                   >
                     <option value="inherit">
-                      Inherit default ({defaultLockout ? 'enabled' : 'disabled'}
-                      )
+                      Inherit default (
+                      {defaults.gateway_lockout ? 'enabled' : 'disabled'})
                     </option>
                     <option value="enabled">Enabled</option>
                     <option value="disabled">Disabled</option>
@@ -290,7 +234,7 @@ export function GatewaySettingsPage() {
                   >
                     <option value="inherit">
                       Inherit default (
-                      {defaultDebugLog ? 'enabled' : 'disabled'})
+                      {defaults.debug_log ? 'enabled' : 'disabled'})
                     </option>
                     <option value="enabled">Enabled</option>
                     <option value="disabled">Disabled</option>
@@ -318,8 +262,10 @@ export function GatewaySettingsPage() {
                     </Field>
                   )}
                   <p className="text-xs text-slate-500">
-                    Default:{' '}
-                    {defaultTimeout ? `${defaultTimeout} ms` : 'No cap'}
+                    Organization default:{' '}
+                    {defaults.request_timeout_ms !== undefined
+                      ? `${defaults.request_timeout_ms} ms`
+                      : 'No cap'}
                   </p>
                 </div>
                 <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
@@ -344,8 +290,10 @@ export function GatewaySettingsPage() {
                     </Field>
                   )}
                   <p className="text-xs text-slate-500">
-                    Default:{' '}
-                    {defaultCacheTtl ? `${defaultCacheTtl} ms` : 'No cap'}
+                    Organization default:{' '}
+                    {defaults.cache_ttl_ms !== undefined
+                      ? `${defaults.cache_ttl_ms} ms`
+                      : 'No cap'}
                   </p>
                 </div>
                 <div className="border-t border-slate-100 pt-5">

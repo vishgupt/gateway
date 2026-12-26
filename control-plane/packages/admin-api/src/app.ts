@@ -34,6 +34,7 @@ export function createAdminApp(deps: AdminAppDeps): Hono<AdminEnv> {
   const app = new Hono<AdminEnv>();
   const providers = createProviderRepo(deps.pool);
   const routingConfigs = createRoutingConfigRepo(deps.pool);
+  const workspaces = createWorkspaceRepo(deps.pool);
 
   app.get('/health', (c) => c.json({ ok: true }));
 
@@ -59,13 +60,14 @@ export function createAdminApp(deps: AdminAppDeps): Hono<AdminEnv> {
     '/v1/admin/model-prices',
     modelPriceRoutes(createModelPriceRepo(deps.pool))
   );
-  app.route(
-    '/v1/admin/gateway-settings',
-    gatewaySettingsRoutes(createWorkspaceRepo(deps.pool))
-  );
+  app.route('/v1/admin/gateway-settings', gatewaySettingsRoutes(workspaces));
   app.route(
     '/v1/admin/organizations',
-    organizationRoutes(createOrganizationRepo(deps.pool), deps.store)
+    organizationRoutes(
+      createOrganizationRepo(deps.pool),
+      deps.store,
+      workspaces
+    )
   );
   app.route(
     '/v1/admin/workspaces',

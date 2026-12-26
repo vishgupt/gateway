@@ -7,6 +7,7 @@ import type {
   DeploymentStatus,
   GatewaySettings,
   GatewaySettingsContext,
+  OrgGatewaySettingsContext,
   MeResponse,
   ModelPrice,
   Organization,
@@ -101,6 +102,17 @@ export const api = {
       request<Organization>('PATCH', `/v1/admin/organizations/${id}`, input),
     remove: (id: string) =>
       request<{ deleted: boolean }>('DELETE', `/v1/admin/organizations/${id}`),
+    getGatewaySettings: (orgId: string) =>
+      request<OrgGatewaySettingsContext>(
+        'GET',
+        `/v1/admin/organizations/${orgId}/gateway-settings`
+      ),
+    putGatewaySettings: (orgId: string, input: GatewaySettings) =>
+      request<OrgGatewaySettingsContext>(
+        'PUT',
+        `/v1/admin/organizations/${orgId}/gateway-settings`,
+        input
+      ),
   },
 
   workspaces: {
@@ -202,12 +214,6 @@ export const api = {
   gatewaySettings: {
     get: () =>
       request<GatewaySettingsContext>('GET', '/v1/admin/gateway-settings'),
-    putDefaults: (input: GatewaySettings) =>
-      request<GatewaySettingsContext>(
-        'PUT',
-        '/v1/admin/gateway-settings/defaults',
-        input
-      ),
     putWorkspace: (input: GatewaySettings) =>
       request<GatewaySettingsContext>(
         'PUT',

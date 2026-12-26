@@ -105,6 +105,12 @@ export interface GatewaySettingsContext {
   effective: GatewaySettings;
 }
 
+export interface OrgGatewaySettingsContext {
+  defaults: GatewaySettings;
+  workspaceCount: number;
+  overrideCount: number;
+}
+
 export interface Organization {
   id: string;
   name: string;

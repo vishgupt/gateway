@@ -30,7 +30,7 @@ export function LoginPage() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (token) navigate('/overview', { replace: true });
+    if (token) navigate('/workspace/overview', { replace: true });
   }, [token, navigate]);
 
   const onSubmit = async (e: FormEvent) => {
@@ -39,7 +39,7 @@ export function LoginPage() {
     setSaving(true);
     try {
       await login(password);
-      navigate('/overview', { replace: true });
+      navigate('/workspace/overview', { replace: true });
     } catch (err: any) {
       setError(
         err?.message === 'login_not_configured'

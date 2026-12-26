@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { ScopeProvider } from '../src/lib/scope';
 
 const switchWorkspace = vi.fn().mockResolvedValue(undefined);
 const authValue: any = {
@@ -51,12 +52,14 @@ describe('topbar org/workspace switcher', () => {
 
   function renderLayout() {
     render(
-      <MemoryRouter initialEntries={['/overview']}>
-        <Routes>
-          <Route element={<Layout />}>
-            <Route path="/overview" element={<div>content</div>} />
-          </Route>
-        </Routes>
+      <MemoryRouter initialEntries={['/workspace/overview']}>
+        <ScopeProvider>
+          <Routes>
+            <Route element={<Layout />}>
+              <Route path="/workspace/overview" element={<div>content</div>} />
+            </Route>
+          </Routes>
+        </ScopeProvider>
       </MemoryRouter>
     );
   }

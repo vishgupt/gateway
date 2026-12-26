@@ -12,23 +12,6 @@ export function gatewaySettingsRoutes(repo: WorkspaceRepo): Hono<AdminEnv> {
     return c.json({ data: settings });
   });
 
-  app.put('/defaults', async (c) => {
-    const parsed = gatewaySettingsSchema.safeParse(await c.req.json());
-    if (!parsed.success) {
-      return c.json(
-        { error: 'invalid_input', issues: parsed.error.issues },
-        400
-      );
-    }
-    const ok = await repo.setOrgGatewaySettings(
-      c.get('auth').orgId,
-      parsed.data
-    );
-    if (!ok) return c.json({ error: 'not_found' }, 404);
-    const settings = await repo.getGatewaySettings(c.get('auth').workspaceId);
-    return c.json({ data: settings });
-  });
-
   app.put('/workspace', async (c) => {
     const parsed = gatewaySettingsSchema.safeParse(await c.req.json());
     if (!parsed.success) {

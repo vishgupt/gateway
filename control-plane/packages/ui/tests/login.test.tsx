@@ -12,7 +12,10 @@ function renderLogin() {
       <MemoryRouter initialEntries={['/login']}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
-          <Route path="/overview" element={<div>Overview Screen</div>} />
+          <Route
+            path="/workspace/overview"
+            element={<div>Overview Screen</div>}
+          />
         </Routes>
       </MemoryRouter>
     </AuthProvider>
