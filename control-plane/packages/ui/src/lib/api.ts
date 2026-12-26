@@ -173,18 +173,6 @@ export const api = {
       request<Policy>('PATCH', `/v1/admin/policies/${id}`, input),
     remove: (id: string) =>
       request<{ deleted: boolean }>('DELETE', `/v1/admin/policies/${id}`),
-    bind: (id: string, input: { entityType: string; entityId: string }) =>
-      request<{ bound: boolean }>(
-        'POST',
-        `/v1/admin/policies/${id}/bindings`,
-        input
-      ),
-    unbind: (id: string, input: { entityType: string; entityId: string }) =>
-      request<{ unbound: boolean }>(
-        'DELETE',
-        `/v1/admin/policies/${id}/bindings`,
-        input
-      ),
   },
 
   modelPrices: {

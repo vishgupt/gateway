@@ -61,13 +61,13 @@ describe('policies end-to-end', () => {
       name: 'default',
       default_routing_config_id: config.id,
     });
-    const policy = await policies.create(wsId, {
+    await policies.create(wsId, {
       name: 'usage',
-      rules: [{ metric: 'cost_usd', window: 'month', limit_amount: 50 }],
-    });
-    await policies.bind(wsId, policy.id, {
-      entityType: 'api_key',
-      entityId: keyRecord.id,
+      kind: 'usage_limit',
+      metric: 'cost_usd',
+      window: 'month',
+      limit_amount: 50,
+      conditions: [{ key: 'api_key', value: [keyRecord.id] }],
     });
     await modelPrices.upsert(wsId, {
       provider: 'openai',

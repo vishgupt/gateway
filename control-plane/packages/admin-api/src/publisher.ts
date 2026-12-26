@@ -284,25 +284,8 @@ export async function publishWorkspace(
           await compileAndStoreKey(keyRow);
         }
       } else if (job.entity_type === 'policy') {
-        const bRes = await client.query(
-          `SELECT b.entity_type, b.entity_id
-           FROM policy_bindings b
-           JOIN policies p ON p.id = b.policy_id
-           WHERE b.policy_id = $1 AND p.workspace_id = $2`,
-          [job.entity_id, workspaceId]
-        );
-        for (const b of bRes.rows) {
-          if (b.entity_type === 'api_key') {
-            const kRes = await client.query(
-              'SELECT * FROM api_keys WHERE id = $1 AND workspace_id = $2',
-              [b.entity_id, workspaceId]
-            );
-            if (kRes.rows[0]) await compileAndStoreKey(kRes.rows[0]);
-          } else if (b.entity_type === 'workspace') {
-            await compileAndStoreEnforcements();
-            await recompileAllKeys();
-          }
-        }
+        await compileAndStoreEnforcements();
+        await recompileAllKeys();
       } else if (job.entity_type === 'price') {
         const pRes = await client.query(
           'SELECT provider, model, input_cost_per_million, output_cost_per_million FROM model_prices WHERE workspace_id = $1',

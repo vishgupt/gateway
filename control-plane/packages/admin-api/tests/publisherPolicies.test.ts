@@ -62,21 +62,21 @@ describe('publisher policies and prices', () => {
     });
     await publishPendingOnce({ pool, store });
 
-    const wsPolicy = await policies.create(wsId, {
+    await policies.create(wsId, {
       name: 'ws',
-      rules: [{ metric: 'requests', window: 'minute', limit_amount: 100 }],
-    });
-    await policies.bind(wsId, wsPolicy.id, {
-      entityType: 'workspace',
-      entityId: wsId,
+      kind: 'rate_limit',
+      metric: 'requests',
+      window: 'minute',
+      limit_amount: 100,
+      conditions: [],
     });
     const keyPolicy = await policies.create(wsId, {
       name: 'key',
-      rules: [{ metric: 'cost_usd', window: 'day', limit_amount: 5 }],
-    });
-    await policies.bind(wsId, keyPolicy.id, {
-      entityType: 'api_key',
-      entityId: key.record.id,
+      kind: 'usage_limit',
+      metric: 'cost_usd',
+      window: 'day',
+      limit_amount: 5,
+      conditions: [{ key: 'api_key', value: [key.record.id] }],
     });
     await publishPendingOnce({ pool, store });
 
@@ -105,9 +105,9 @@ describe('publisher policies and prices', () => {
     expect(enfArtifact.policies.rules[0].scope).toBe('workspace');
 
     const updated = await policies.update(wsId, keyPolicy.id, {
-      rules: [{ metric: 'cost_usd', window: 'day', limit_amount: 99 }],
+      limit_amount: 99,
     });
-    expect(updated?.rules[0].limit_amount).toBe(99);
+    expect(updated?.limit_amount).toBe(99);
     await publishPendingOnce({ pool, store });
     const rel2 = Number(
       (await pool.query('SELECT release FROM workspaces WHERE id = $1', [wsId]))

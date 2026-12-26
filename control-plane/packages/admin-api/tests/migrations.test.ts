@@ -20,8 +20,6 @@ describe('migrations', () => {
           'release_manifests',
           'publish_jobs',
           'policies',
-          'policy_rules',
-          'policy_bindings',
           'model_prices',
         ])
       );

@@ -1,14 +1,13 @@
 import {
   ArtifactStore,
   ArtifactType,
-  CompiledPolicyRule,
   WorkspaceManifest,
   compileRoutingConfigArtifact,
   compileEnforcementsArtifact,
   compileKeyArtifact,
   compilePriceArtifact,
   decryptJson,
-  toCompiledPolicyRule,
+  effectivePolicyRules,
 } from '@gateway/control-schema';
 
 type Query = (sql: string, params?: any[]) => Promise<{ rows: any[] }>;
@@ -31,34 +30,24 @@ export async function getManifestWithFallback(
   return manifest;
 }
 
-async function loadWorkspaceRules(
+async function loadEffectiveRules(
   query: Query,
   workspaceId: string
-): Promise<CompiledPolicyRule[]> {
-  const res = await query(
-    `SELECT r.id, r.policy_id, r.metric, r."window", r.limit_amount
-     FROM policy_rules r
-     JOIN policy_bindings b ON b.policy_id = r.policy_id
-     WHERE b.entity_type = 'workspace' AND b.entity_id = $1`,
+): Promise<ReturnType<typeof effectivePolicyRules>> {
+  const policiesRes = await query(
+    `SELECT id, metric, "window", limit_amount, conditions, status
+     FROM policies
+     WHERE workspace_id = $1`,
     [workspaceId]
   );
-  return res.rows.map((r: any) => toCompiledPolicyRule(r, 'workspace'));
-}
-
-async function loadKeyRules(
-  query: Query,
-  workspaceId: string,
-  keyId: string
-): Promise<CompiledPolicyRule[]> {
-  const res = await query(
-    `SELECT r.id, r.policy_id, r.metric, r."window", r.limit_amount
-     FROM policy_rules r
-     JOIN policy_bindings b ON b.policy_id = r.policy_id
-     WHERE b.entity_type = 'api_key' AND b.entity_id = $2
-       AND b.entity_id IN (SELECT id FROM api_keys WHERE workspace_id = $1)`,
-    [workspaceId, keyId]
+  const keysRes = await query(
+    'SELECT id FROM api_keys WHERE workspace_id = $1',
+    [workspaceId]
   );
-  return res.rows.map((r: any) => toCompiledPolicyRule(r, 'key'));
+  return effectivePolicyRules(
+    policiesRes.rows,
+    keysRes.rows.map((r: any) => r.id)
+  );
 }
 
 export async function rebuildArtifact(
@@ -109,10 +98,10 @@ export async function rebuildArtifact(
     );
     const keyRow = kRes.rows[0];
     if (!keyRow) return null;
-    const [keyRules, workspaceRules] = await Promise.all([
-      loadKeyRules(query, workspaceId, id),
-      loadWorkspaceRules(query, workspaceId),
-    ]);
+    const { workspaceRules, keyRules } = await loadEffectiveRules(
+      query,
+      workspaceId
+    );
     const artifact = compileKeyArtifact({
       workspaceId,
       keyId: keyRow.id,
@@ -123,7 +112,7 @@ export async function rebuildArtifact(
       expiresAt: keyRow.expires_at
         ? new Date(keyRow.expires_at).toISOString()
         : null,
-      policies: { rules: [...keyRules, ...workspaceRules] },
+      policies: { rules: [...(keyRules[id] ?? []), ...workspaceRules] },
     });
     await store.putArtifact('key', id, version, artifact);
     return artifact;
@@ -135,7 +124,7 @@ export async function rebuildArtifact(
       [workspaceId]
     );
     if (!wsRes.rows[0]) return null;
-    const workspaceRules = await loadWorkspaceRules(query, workspaceId);
+    const { workspaceRules } = await loadEffectiveRules(query, workspaceId);
     const artifact = compileEnforcementsArtifact({
       workspaceId,
       artifactVersion: version,

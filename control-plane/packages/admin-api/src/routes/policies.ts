@@ -2,7 +2,6 @@ import { Hono } from 'hono';
 import {
   policyCreateSchema,
   policyUpdateSchema,
-  policyBindingSchema,
 } from '@gateway/control-schema';
 import type { PolicyRepo } from '../repositories/policies';
 import type { AdminEnv } from '../auth';
@@ -42,6 +41,26 @@ export function policyRoutes(repo: PolicyRepo): Hono<AdminEnv> {
         400
       );
     }
+    const existing = await repo.get(
+      c.get('auth').workspaceId,
+      c.req.param('id')
+    );
+    if (!existing) return c.json({ error: 'not_found' }, 404);
+    const merged = policyCreateSchema.safeParse({
+      name: parsed.data.name ?? existing.name,
+      kind: parsed.data.kind ?? existing.kind,
+      metric: parsed.data.metric ?? existing.metric,
+      window: parsed.data.window ?? existing.window,
+      limit_amount: parsed.data.limit_amount ?? existing.limit_amount,
+      conditions: parsed.data.conditions ?? existing.conditions,
+      status: parsed.data.status ?? existing.status,
+    });
+    if (!merged.success) {
+      return c.json(
+        { error: 'invalid_input', issues: merged.error.issues },
+        400
+      );
+    }
     const rec = await repo.update(
       c.get('auth').workspaceId,
       c.req.param('id'),
@@ -55,56 +74,6 @@ export function policyRoutes(repo: PolicyRepo): Hono<AdminEnv> {
     const ok = await repo.remove(c.get('auth').workspaceId, c.req.param('id'));
     if (!ok) return c.json({ error: 'not_found' }, 404);
     return c.json({ data: { deleted: true } });
-  });
-
-  app.get('/:id/bindings', async (c) => {
-    const bindings = await repo.listBindings(
-      c.get('auth').workspaceId,
-      c.req.param('id')
-    );
-    if (!bindings) return c.json({ error: 'not_found' }, 404);
-    return c.json({ data: bindings });
-  });
-
-  app.post('/:id/bindings', async (c) => {
-    const parsed = policyBindingSchema.safeParse(await c.req.json());
-    if (!parsed.success) {
-      return c.json(
-        { error: 'invalid_input', issues: parsed.error.issues },
-        400
-      );
-    }
-    try {
-      const ok = await repo.bind(
-        c.get('auth').workspaceId,
-        c.req.param('id'),
-        parsed.data
-      );
-      if (!ok) return c.json({ error: 'not_found' }, 404);
-      return c.json({ data: { bound: true } }, 201);
-    } catch (err: any) {
-      if (err.message === 'entity_not_in_workspace') {
-        return c.json({ error: 'entity_not_in_workspace' }, 400);
-      }
-      throw err;
-    }
-  });
-
-  app.delete('/:id/bindings', async (c) => {
-    const parsed = policyBindingSchema.safeParse(await c.req.json());
-    if (!parsed.success) {
-      return c.json(
-        { error: 'invalid_input', issues: parsed.error.issues },
-        400
-      );
-    }
-    const ok = await repo.unbind(
-      c.get('auth').workspaceId,
-      c.req.param('id'),
-      parsed.data
-    );
-    if (!ok) return c.json({ error: 'not_found' }, 404);
-    return c.json({ data: { unbound: true } });
   });
 
   return app;

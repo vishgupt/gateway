@@ -1,9 +1,22 @@
 import { useState, type FormEvent } from 'react';
-import { Link2, Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import {
+  Archive,
+  Pencil,
+  Plus,
+  RotateCcw,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
 import { api } from '../lib/api';
 import { useLoad } from '../lib/useLoad';
-import type { ApiKeyRecord, Policy, PolicyRuleInput } from '../lib/types';
-import { WINDOWS_BY_METRIC, validatePolicyRules } from '../lib/policyRules';
+import type {
+  ApiKeyRecord,
+  Policy,
+  PolicyCondition,
+  PolicyKind,
+  PolicyMetric,
+  PolicyWindow,
+} from '../lib/types';
 import {
   Badge,
   Button,
@@ -23,13 +36,44 @@ import {
   Tr,
 } from '../components/ui';
 
-type DraftRule = { metric: string; window: string; limit_amount: string };
+const METRICS_BY_KIND: Record<PolicyKind, PolicyMetric[]> = {
+  rate_limit: ['requests', 'tokens'],
+  usage_limit: ['cost_usd'],
+};
 
-const emptyRule = (): DraftRule => ({
-  metric: 'requests',
-  window: 'minute',
-  limit_amount: '',
-});
+const WINDOWS_BY_METRIC: Record<PolicyMetric, PolicyWindow[]> = {
+  requests: ['minute'],
+  tokens: ['minute'],
+  cost_usd: ['day', 'month'],
+};
+
+type Target = 'workspace' | 'all_keys' | 'selected_keys';
+
+function parseTarget(policy: Policy | null): {
+  target: Target;
+  selectedKeyIds: string[];
+} {
+  const condition = policy?.conditions?.[0];
+  if (!condition) return { target: 'workspace', selectedKeyIds: [] };
+  if (condition.value === '*')
+    return { target: 'all_keys', selectedKeyIds: [] };
+  return {
+    target: 'selected_keys',
+    selectedKeyIds: Array.isArray(condition.value) ? condition.value : [],
+  };
+}
+
+function appliesToLabel(policy: Policy, apiKeys: ApiKeyRecord[]): string {
+  const condition = policy.conditions?.[0];
+  if (!condition) return 'Workspace';
+  if (condition.value === '*') return 'All API keys';
+  const ids = Array.isArray(condition.value) ? condition.value : [];
+  if (ids.length === 1) {
+    const key = apiKeys.find((k) => k.id === ids[0]);
+    return key ? key.name : ids[0];
+  }
+  return `${ids.length} API keys`;
+}
 
 export function PoliciesPage() {
   const { data, error, loading, reload } = useLoad(() =>
@@ -41,59 +85,93 @@ export function PoliciesPage() {
   const [modal, setModal] = useState<{
     open: boolean;
     editing: Policy | null;
-  }>({
-    open: false,
-    editing: null,
-  });
+  }>({ open: false, editing: null });
   const [name, setName] = useState('');
-  const [rules, setRules] = useState<DraftRule[]>([emptyRule()]);
+  const [kind, setKind] = useState<PolicyKind>('rate_limit');
+  const [metric, setMetric] = useState<PolicyMetric>('requests');
+  const [window, setWindow] = useState<PolicyWindow>('minute');
+  const [limitAmount, setLimitAmount] = useState('');
+  const [target, setTarget] = useState<Target>('workspace');
+  const [selectedKeyIds, setSelectedKeyIds] = useState<string[]>([]);
+  const [status, setStatus] = useState<'active' | 'archived'>('active');
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Policy | null>(null);
-  const [bindTarget, setBindTarget] = useState<Policy | null>(null);
-  const [bindType, setBindType] = useState<'api_key' | 'workspace'>('api_key');
-  const [bindEntityId, setBindEntityId] = useState('');
 
   const openModal = (editing: Policy | null) => {
     setActionError(null);
     setModal({ open: true, editing });
+    const initialKind = editing?.kind ?? 'rate_limit';
+    const initialMetric = editing?.metric ?? METRICS_BY_KIND[initialKind][0];
     setName(editing?.name ?? '');
-    setRules(
-      editing?.rules?.length
-        ? editing.rules.map((r) => ({
-            metric: r.metric,
-            window: r.window,
-            limit_amount: String(r.limit_amount),
-          }))
-        : [emptyRule()]
+    setKind(initialKind);
+    setMetric(initialMetric);
+    setWindow(
+      editing?.window ?? WINDOWS_BY_METRIC[initialMetric][0] ?? 'minute'
     );
+    setLimitAmount(editing ? String(editing.limit_amount) : '');
+    const parsed = parseTarget(editing);
+    setTarget(parsed.target);
+    setSelectedKeyIds(parsed.selectedKeyIds);
+    setStatus(editing?.status ?? 'active');
   };
   const closeModal = () => setModal({ open: false, editing: null });
 
-  const updateRule = (index: number, patch: Partial<DraftRule>) => {
-    setRules((prev) =>
-      prev.map((r, i) => (i === index ? { ...r, ...patch } : r))
+  const onKindChange = (value: PolicyKind) => {
+    setKind(value);
+    const nextMetric = METRICS_BY_KIND[value][0];
+    setMetric(nextMetric);
+    setWindow(WINDOWS_BY_METRIC[nextMetric][0]);
+  };
+
+  const onMetricChange = (value: PolicyMetric) => {
+    setMetric(value);
+    setWindow(WINDOWS_BY_METRIC[value][0]);
+  };
+
+  const toggleKey = (keyId: string) => {
+    setSelectedKeyIds((prev) =>
+      prev.includes(keyId)
+        ? prev.filter((id) => id !== keyId)
+        : [...prev, keyId]
     );
   };
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setActionError(null);
-    const parsed: PolicyRuleInput[] = rules.map((r) => ({
-      metric: r.metric as PolicyRuleInput['metric'],
-      window: r.window as PolicyRuleInput['window'],
-      limit_amount: Number(r.limit_amount),
-    }));
-    const validation = validatePolicyRules(parsed);
-    if (validation) {
-      setActionError(validation);
+    const limit = Number(limitAmount);
+    if (!Number.isFinite(limit) || limit <= 0) {
+      setActionError('Limit must be greater than 0');
       return;
     }
+    if (target === 'selected_keys' && selectedKeyIds.length === 0) {
+      setActionError('Select at least one API key');
+      return;
+    }
+    const conditions: PolicyCondition[] =
+      target === 'workspace'
+        ? []
+        : [
+            {
+              key: 'api_key',
+              value: target === 'all_keys' ? '*' : selectedKeyIds,
+            },
+          ];
+    const payload = {
+      name,
+      kind,
+      metric,
+      window,
+      limit_amount: limit,
+      conditions,
+      status,
+    };
     setSaving(true);
     try {
       if (modal.editing) {
-        await api.policies.update(modal.editing.id, { name, rules: parsed });
+        await api.policies.update(modal.editing.id, payload);
       } else {
-        await api.policies.create({ name, rules: parsed });
+        await api.policies.create(payload);
       }
       closeModal();
       reload();
@@ -101,6 +179,18 @@ export function PoliciesPage() {
       setActionError(err?.message ?? 'Save failed');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const onToggleStatus = async (policy: Policy) => {
+    setActionError(null);
+    try {
+      await api.policies.update(policy.id, {
+        status: policy.status === 'active' ? 'archived' : 'active',
+      });
+      reload();
+    } catch (err: any) {
+      setActionError(err?.message ?? 'Update failed');
     }
   };
 
@@ -116,45 +206,11 @@ export function PoliciesPage() {
     }
   };
 
-  const onBind = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!bindTarget) return;
-    setActionError(null);
-    try {
-      await api.policies.bind(bindTarget.id, {
-        entityType: bindType,
-        entityId: bindEntityId,
-      });
-      setBindEntityId('');
-      reload();
-      const updated = await api.policies.list();
-      const next = updated.find((p) => p.id === bindTarget.id) ?? null;
-      setBindTarget(next);
-    } catch (err: any) {
-      setActionError(err?.message ?? 'Bind failed');
-    }
-  };
-
-  const onUnbind = async (
-    policy: Policy,
-    entityType: string,
-    entityId: string
-  ) => {
-    try {
-      await api.policies.unbind(policy.id, { entityType, entityId });
-      reload();
-      const updated = await api.policies.list();
-      setBindTarget(updated.find((p) => p.id === policy.id) ?? null);
-    } catch (err: any) {
-      setActionError(err?.message ?? 'Unbind failed');
-    }
-  };
-
   return (
     <div>
       <PageHeader
         title="Policies"
-        description="Rate limits and spend budgets enforced across keys and workspaces."
+        description="One limit per policy, applied to the workspace or specific API keys."
         icon={<ShieldCheck size={18} />}
         action={
           <Button onClick={() => openModal(null)}>
@@ -170,7 +226,7 @@ export function PoliciesPage() {
         <EmptyState
           icon={<ShieldCheck size={20} />}
           title="No policies yet"
-          description="Create a policy to limit requests, tokens, or spend."
+          description="Create a rate limit or usage budget for this workspace."
           action={
             <Button onClick={() => openModal(null)}>
               <Plus size={15} />
@@ -183,8 +239,9 @@ export function PoliciesPage() {
           <TableHead>
             <tr>
               <Th>Name</Th>
-              <Th>Rules</Th>
-              <Th>Bindings</Th>
+              <Th>Limit</Th>
+              <Th>Applies to</Th>
+              <Th>Status</Th>
               <Th className="text-right">Actions</Th>
             </tr>
           </TableHead>
@@ -193,20 +250,19 @@ export function PoliciesPage() {
               <Tr key={p.id}>
                 <Td className="font-medium text-slate-900">{p.name}</Td>
                 <Td>
-                  <div className="flex flex-wrap gap-1.5">
-                    {p.rules.map((r) => (
-                      <span
-                        key={r.id}
-                        className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-700"
-                      >
-                        {r.metric}/{r.window}: {r.limit_amount}
-                      </span>
-                    ))}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone={p.kind === 'rate_limit' ? 'indigo' : 'amber'}>
+                      {p.kind === 'rate_limit' ? 'Rate limit' : 'Usage budget'}
+                    </Badge>
+                    <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-700">
+                      {p.metric}/{p.window}: {p.limit_amount}
+                    </span>
                   </div>
                 </Td>
+                <Td className="text-slate-600">{appliesToLabel(p, apiKeys)}</Td>
                 <Td>
-                  <Badge tone={p.bindings.length ? 'indigo' : 'gray'}>
-                    {p.bindings.length}
+                  <Badge tone={p.status === 'active' ? 'green' : 'gray'}>
+                    {p.status}
                   </Badge>
                 </Td>
                 <Td className="text-right">
@@ -214,21 +270,27 @@ export function PoliciesPage() {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => {
-                        setBindTarget(p);
-                        setBindType('api_key');
-                        setBindEntityId(apiKeys[0]?.id ?? '');
-                      }}
+                      onClick={() => openModal(p)}
                     >
-                      <Link2 size={13} />
-                      Bindings
+                      <Pencil size={13} />
+                      Edit
                     </Button>
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => openModal(p)}
+                      onClick={() => onToggleStatus(p)}
                     >
-                      Edit
+                      {p.status === 'active' ? (
+                        <>
+                          <Archive size={13} />
+                          Archive
+                        </>
+                      ) : (
+                        <>
+                          <RotateCcw size={13} />
+                          Activate
+                        </>
+                      )}
                     </Button>
                     <Button
                       variant="ghost"
@@ -269,169 +331,115 @@ export function PoliciesPage() {
               <Input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Standard limits"
+                placeholder="Per-key RPM"
               />
             </Field>
-            <div className="space-y-2.5">
-              <div className="text-xs font-medium text-slate-700">Rules</div>
-              {rules.map((rule, index) => (
-                <div
-                  key={index}
-                  className="grid grid-cols-12 items-center gap-2"
-                >
-                  <div className="col-span-4">
-                    <Select
-                      aria-label={`Rule ${index + 1} metric`}
-                      value={rule.metric}
-                      onChange={(e) => {
-                        const metric = e.target.value;
-                        updateRule(index, {
-                          metric,
-                          window: WINDOWS_BY_METRIC[metric][0],
-                        });
-                      }}
-                    >
-                      <option value="requests">requests</option>
-                      <option value="tokens">tokens</option>
-                      <option value="cost_usd">cost_usd</option>
-                    </Select>
-                  </div>
-                  <div className="col-span-3">
-                    <Select
-                      aria-label={`Rule ${index + 1} window`}
-                      value={rule.window}
-                      onChange={(e) =>
-                        updateRule(index, { window: e.target.value })
-                      }
-                    >
-                      {WINDOWS_BY_METRIC[rule.metric]?.map((w) => (
-                        <option key={w} value={w}>
-                          {w}
-                        </option>
-                      ))}
-                    </Select>
-                  </div>
-                  <div className="col-span-3">
-                    <Input
-                      aria-label={`Rule ${index + 1} limit`}
-                      type="number"
-                      placeholder="Limit"
-                      value={rule.limit_amount}
-                      onChange={(e) =>
-                        updateRule(index, { limit_amount: e.target.value })
-                      }
-                    />
-                  </div>
-                  <div className="col-span-2 text-right">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="text-red-600 hover:bg-red-50 hover:text-red-700"
-                      onClick={() =>
-                        setRules((prev) => prev.filter((_, i) => i !== index))
-                      }
-                    >
-                      Remove
-                    </Button>
-                  </div>
-                </div>
-              ))}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setRules((prev) => [...prev, emptyRule()])}
-              >
-                <Plus size={13} />
-                Add rule
-              </Button>
-            </div>
-          </form>
-        </Modal>
-      )}
-
-      {bindTarget && (
-        <Modal
-          title={`Bindings — ${bindTarget.name}`}
-          onClose={() => setBindTarget(null)}
-        >
-          <ErrorBanner message={actionError} />
-          <div className="mb-5 space-y-2">
-            {bindTarget.bindings.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-slate-200 p-3 text-center text-xs text-slate-500">
-                No bindings yet.
-              </p>
-            ) : (
-              bindTarget.bindings.map((b) => (
-                <div
-                  key={`${b.entity_type}:${b.entity_id}`}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 p-2.5 text-xs"
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <Badge tone="gray">{b.entity_type}</Badge>
-                    <span className="truncate font-mono text-slate-600">
-                      {b.entity_id}
-                    </span>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="shrink-0"
-                    onClick={() =>
-                      onUnbind(bindTarget, b.entity_type, b.entity_id)
-                    }
-                  >
-                    Unbind
-                  </Button>
-                </div>
-              ))
-            )}
-          </div>
-          <div className="border-t border-slate-100 pt-4">
-            <form onSubmit={onBind} className="space-y-3">
-              <Field label="Entity type">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Policy type">
                 <Select
-                  value={bindType}
-                  onChange={(e) =>
-                    setBindType(e.target.value as 'api_key' | 'workspace')
-                  }
+                  value={kind}
+                  onChange={(e) => onKindChange(e.target.value as PolicyKind)}
                 >
-                  <option value="api_key">api_key</option>
-                  <option value="workspace">workspace</option>
+                  <option value="rate_limit">Rate limit</option>
+                  <option value="usage_limit">Usage budget</option>
                 </Select>
               </Field>
-              {bindType === 'api_key' ? (
-                <Field label="API key">
-                  <Select
-                    value={bindEntityId}
-                    onChange={(e) => setBindEntityId(e.target.value)}
-                  >
-                    <option value="">Select API key</option>
-                    {apiKeys.map((k) => (
-                      <option key={k.id} value={k.id}>
-                        {k.name}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-              ) : (
-                <Field
-                  label="Workspace ID"
-                  hint="Use the workspace ID shown in the topbar"
+              <Field label="Metric">
+                <Select
+                  value={metric}
+                  onChange={(e) =>
+                    onMetricChange(e.target.value as PolicyMetric)
+                  }
                 >
-                  <Input
-                    value={bindEntityId}
-                    onChange={(e) => setBindEntityId(e.target.value)}
-                  />
-                </Field>
-              )}
-              <Button type="submit" disabled={!bindEntityId}>
-                <Link2 size={14} />
-                Bind
-              </Button>
-            </form>
-          </div>
+                  {METRICS_BY_KIND[kind].map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Window">
+                <Select
+                  value={window}
+                  onChange={(e) => setWindow(e.target.value as PolicyWindow)}
+                >
+                  {WINDOWS_BY_METRIC[metric].map((w) => (
+                    <option key={w} value={w}>
+                      {w}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Limit">
+                <Input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={limitAmount}
+                  onChange={(e) => setLimitAmount(e.target.value)}
+                  placeholder="60"
+                />
+              </Field>
+            </div>
+            <Field label="Applies to">
+              <Select
+                value={target}
+                onChange={(e) => setTarget(e.target.value as Target)}
+              >
+                <option value="workspace">Whole workspace (shared)</option>
+                <option value="all_keys">All API keys (per key)</option>
+                <option value="selected_keys">Specific API keys</option>
+              </Select>
+            </Field>
+            {target === 'selected_keys' && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                <div className="mb-2 text-xs font-medium text-slate-700">
+                  API keys
+                </div>
+                {apiKeys.length === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    No API keys in this workspace yet.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {apiKeys.map((k) => (
+                      <label
+                        key={k.id}
+                        className="flex cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-sm hover:bg-white"
+                      >
+                        <input
+                          type="checkbox"
+                          aria-label={k.name}
+                          checked={selectedKeyIds.includes(k.id)}
+                          onChange={() => toggleKey(k.id)}
+                          className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                        />
+                        <span className="text-slate-700">{k.name}</span>
+                        <code className="font-mono text-[11px] text-slate-400">
+                          {k.key_prefix}…
+                        </code>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+            <p className="text-xs text-slate-500">
+              Whole workspace shares one counter. API key targets apply
+              separately to each key.
+            </p>
+            <Field label="Status">
+              <Select
+                value={status}
+                onChange={(e) =>
+                  setStatus(e.target.value as 'active' | 'archived')
+                }
+              >
+                <option value="active">active</option>
+                <option value="archived">archived</option>
+              </Select>
+            </Field>
+          </form>
         </Modal>
       )}
 

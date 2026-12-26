@@ -1,6 +1,5 @@
 import {
   CompiledPolicies,
-  CompiledPolicyRule,
   RoutingConfigArtifact,
   EnforcementsArtifact,
   KeyArtifact,
@@ -102,25 +101,5 @@ export function compilePriceArtifact(input: {
       inputCostPerMillion: Number(p.input_cost_per_million),
       outputCostPerMillion: Number(p.output_cost_per_million),
     })),
-  };
-}
-
-export function toCompiledPolicyRule(
-  row: {
-    id: string;
-    policy_id: string;
-    metric: string;
-    window: string;
-    limit_amount: number | string;
-  },
-  scope: 'key' | 'workspace'
-): CompiledPolicyRule {
-  return {
-    ruleId: row.id,
-    policyId: row.policy_id,
-    scope,
-    metric: row.metric as CompiledPolicyRule['metric'],
-    window: row.window as CompiledPolicyRule['window'],
-    limit: Number(row.limit_amount),
   };
 }

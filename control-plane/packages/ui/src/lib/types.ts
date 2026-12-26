@@ -45,18 +45,25 @@ export interface ApiKeyRecord {
   key?: string;
 }
 
-export interface PolicyRuleInput {
-  metric: 'requests' | 'tokens' | 'cost_usd';
-  window: 'minute' | 'day' | 'month';
-  limit_amount: number;
+export type PolicyKind = 'rate_limit' | 'usage_limit';
+export type PolicyMetric = 'requests' | 'tokens' | 'cost_usd';
+export type PolicyWindow = 'minute' | 'day' | 'month';
+
+export interface PolicyCondition {
+  key: 'api_key';
+  value: '*' | string[];
 }
 
 export interface Policy {
   id: string;
   workspace_id: string;
   name: string;
-  rules: Array<PolicyRuleInput & { id: string }>;
-  bindings: Array<{ entity_type: string; entity_id: string }>;
+  kind: PolicyKind;
+  metric: PolicyMetric;
+  window: PolicyWindow;
+  limit_amount: number;
+  conditions: PolicyCondition[];
+  status: 'active' | 'archived';
 }
 
 export interface ModelPrice {

@@ -1,43 +1,129 @@
 import {
   policyCreateSchema,
-  policyBindingSchema,
+  effectivePolicyRules,
   modelPriceUpsertSchema,
 } from '../src/policies';
 
 describe('policy schemas', () => {
-  it('accepts valid rule pairs', () => {
-    const res = policyCreateSchema.safeParse({
-      name: 'p1',
-      rules: [
-        { metric: 'requests', window: 'minute', limit_amount: 10 },
-        { metric: 'cost_usd', window: 'month', limit_amount: 100 },
-      ],
-    });
-    expect(res.success).toBe(true);
-  });
-
-  it('rejects unsupported metric/window pairs', () => {
+  it('accepts valid flat policies', () => {
     expect(
       policyCreateSchema.safeParse({
         name: 'p1',
-        rules: [{ metric: 'requests', window: 'day', limit_amount: 10 }],
+        kind: 'rate_limit',
+        metric: 'requests',
+        window: 'minute',
+        limit_amount: 10,
+      }).success
+    ).toBe(true);
+    expect(
+      policyCreateSchema.safeParse({
+        name: 'p2',
+        kind: 'usage_limit',
+        metric: 'cost_usd',
+        window: 'month',
+        limit_amount: 100,
+        conditions: [{ key: 'api_key', value: '*' }],
+        status: 'active',
+      }).success
+    ).toBe(true);
+  });
+
+  it('rejects unsupported kind/metric/window combinations', () => {
+    expect(
+      policyCreateSchema.safeParse({
+        name: 'bad',
+        kind: 'rate_limit',
+        metric: 'requests',
+        window: 'day',
+        limit_amount: 10,
+      }).success
+    ).toBe(false);
+    expect(
+      policyCreateSchema.safeParse({
+        name: 'bad',
+        kind: 'usage_limit',
+        metric: 'cost_usd',
+        window: 'minute',
+        limit_amount: 10,
       }).success
     ).toBe(false);
   });
 
-  it('rejects duplicate metric/window rules', () => {
+  it('validates simple api_key conditions', () => {
     expect(
       policyCreateSchema.safeParse({
-        name: 'p1',
-        rules: [
-          { metric: 'requests', window: 'minute', limit_amount: 10 },
-          { metric: 'requests', window: 'minute', limit_amount: 20 },
+        name: 'bad',
+        kind: 'rate_limit',
+        metric: 'requests',
+        window: 'minute',
+        limit_amount: 10,
+        conditions: [{ key: 'model', value: '*' }],
+      }).success
+    ).toBe(false);
+    expect(
+      policyCreateSchema.safeParse({
+        name: 'bad',
+        kind: 'rate_limit',
+        metric: 'requests',
+        window: 'minute',
+        limit_amount: 10,
+        conditions: [
+          { key: 'api_key', value: '*' },
+          { key: 'api_key', value: '*' },
         ],
       }).success
     ).toBe(false);
   });
 
-  it('validates enforcements', () => {
+  it('computes workspace and key rules from conditions', () => {
+    const { workspaceRules, keyRules } = effectivePolicyRules(
+      [
+        {
+          id: 'p-ws',
+          metric: 'requests',
+          window: 'minute',
+          limit_amount: 100,
+          conditions: [],
+          status: 'active',
+        },
+        {
+          id: 'p-key',
+          metric: 'cost_usd',
+          window: 'month',
+          limit_amount: 50,
+          conditions: [{ key: 'api_key', value: ['k1', 'other'] }],
+          status: 'active',
+        },
+        {
+          id: 'p-all',
+          metric: 'tokens',
+          window: 'minute',
+          limit_amount: 1000,
+          conditions: [{ key: 'api_key', value: '*' }],
+          status: 'active',
+        },
+        {
+          id: 'p-archived',
+          metric: 'requests',
+          window: 'minute',
+          limit_amount: 1,
+          conditions: [],
+          status: 'archived',
+        },
+      ],
+      ['k1', 'k2']
+    );
+    expect(workspaceRules.map((r) => r.policyId)).toEqual(['p-ws']);
+    expect(keyRules.k1.map((r) => `${r.policyId}:${r.scope}`)).toEqual([
+      'p-key:key',
+      'p-all:key',
+    ]);
+    expect(keyRules.k2.map((r) => `${r.policyId}:${r.scope}`)).toEqual([
+      'p-all:key',
+    ]);
+  });
+
+  it('validates enforcements and prices', () => {
     const { enforcementsSchema } = require('../src/enforcements');
     expect(
       enforcementsSchema.safeParse({
@@ -50,15 +136,6 @@ describe('policy schemas', () => {
     expect(
       enforcementsSchema.safeParse({ request_timeout_ms: -1 }).success
     ).toBe(false);
-  });
-
-  it('validates bindings and prices', () => {
-    expect(
-      policyBindingSchema.safeParse({
-        entityType: 'api_key',
-        entityId: '11111111-1111-1111-1111-111111111111',
-      }).success
-    ).toBe(true);
     expect(
       modelPriceUpsertSchema.safeParse({
         provider: 'openai',

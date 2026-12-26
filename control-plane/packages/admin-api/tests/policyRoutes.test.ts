@@ -43,14 +43,17 @@ describe('policy routes', () => {
     'content-type': 'application/json',
   });
 
-  it('creates, validates, binds and deletes policies; upserts prices', async () => {
+  it('creates, validates, updates and deletes flat policies; upserts prices', async () => {
     if (!DB_URL) return;
     const bad = await app.request('/v1/admin/policies', {
       method: 'POST',
       headers: headers(),
       body: JSON.stringify({
         name: 'bad',
-        rules: [{ metric: 'requests', window: 'day', limit_amount: 1 }],
+        kind: 'rate_limit',
+        metric: 'requests',
+        window: 'day',
+        limit_amount: 1,
       }),
     });
     expect(bad.status).toBe(400);
@@ -60,26 +63,43 @@ describe('policy routes', () => {
       headers: headers(),
       body: JSON.stringify({
         name: 'main',
-        rules: [
-          { metric: 'requests', window: 'minute', limit_amount: 60 },
-          { metric: 'cost_usd', window: 'day', limit_amount: 10 },
-        ],
+        kind: 'rate_limit',
+        metric: 'requests',
+        window: 'minute',
+        limit_amount: 60,
+        conditions: [{ key: 'api_key', value: '*' }],
       }),
     });
     expect(create.status).toBe(201);
     const policy = ((await create.json()) as any).data;
-
-    const bind = await app.request(`/v1/admin/policies/${policy.id}/bindings`, {
-      method: 'POST',
-      headers: headers(),
-      body: JSON.stringify({ entityType: 'workspace', entityId: wsId }),
-    });
-    expect(bind.status).toBe(201);
+    expect(policy.conditions).toEqual([{ key: 'api_key', value: '*' }]);
+    expect(policy.status).toBe('active');
 
     const list = await app.request('/v1/admin/policies', {
       headers: headers(),
     });
     expect(((await list.json()) as any).data.length).toBe(1);
+
+    const update = await app.request(`/v1/admin/policies/${policy.id}`, {
+      method: 'PATCH',
+      headers: headers(),
+      body: JSON.stringify({ limit_amount: 120 }),
+    });
+    expect(update.status).toBe(200);
+    expect(((await update.json()) as any).data.limit_amount).toBe(120);
+
+    const invalidCombo = await app.request(`/v1/admin/policies/${policy.id}`, {
+      method: 'PATCH',
+      headers: headers(),
+      body: JSON.stringify({ kind: 'usage_limit' }),
+    });
+    expect(invalidCombo.status).toBe(400);
+
+    const del = await app.request(`/v1/admin/policies/${policy.id}`, {
+      method: 'DELETE',
+      headers: headers(),
+    });
+    expect(del.status).toBe(200);
 
     const price = await app.request('/v1/admin/model-prices', {
       method: 'POST',

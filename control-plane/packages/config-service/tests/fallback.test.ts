@@ -47,28 +47,24 @@ describe('config service postgres fallback', () => {
           ],
         };
       }
-      if (sql.includes('FROM policy_rules')) {
-        if (sql.includes("entity_type = 'workspace'")) {
-          return {
-            rows: [
-              {
-                id: 'r-ws',
-                policy_id: 'p-ws',
-                metric: 'requests',
-                window: 'minute',
-                limit_amount: '100',
-              },
-            ],
-          };
-        }
+      if (sql.includes('FROM policies')) {
         return {
           rows: [
             {
-              id: 'r-key',
-              policy_id: 'p1',
+              id: 'p-ws',
+              metric: 'requests',
+              window: 'minute',
+              limit_amount: '100',
+              conditions: [],
+              status: 'active',
+            },
+            {
+              id: 'p-key',
               metric: 'cost_usd',
               window: 'month',
               limit_amount: '50',
+              conditions: [{ key: 'api_key', value: ['key-1'] }],
+              status: 'active',
             },
           ],
         };

@@ -1,7 +1,6 @@
 import { Pool } from 'pg';
 import { createPolicyRepo } from '../src/repositories/policies';
 import { createModelPriceRepo } from '../src/repositories/modelPrices';
-import { createApiKeyRepo } from '../src/repositories/apiKeys';
 import { createTestDb, truncateAll } from './helpers/db';
 
 const DB_URL = process.env.TEST_DATABASE_URL;
@@ -30,72 +29,42 @@ describe('policies and model price repositories', () => {
     if (pool) await pool.end();
   });
 
-  it('creates, updates, binds policies and enqueues jobs', async () => {
+  it('creates, updates and deletes flat policies and enqueues jobs', async () => {
     if (!DB_URL) return;
     const policies = createPolicyRepo(pool);
-    const apiKeys = createApiKeyRepo(pool);
-    const key = await apiKeys.create(wsId, { name: 'k1' });
     await pool.query('DELETE FROM publish_jobs');
 
     const created = await policies.create(wsId, {
       name: 'default',
-      rules: [
-        { metric: 'requests', window: 'minute', limit_amount: 10 },
-        { metric: 'cost_usd', window: 'month', limit_amount: 100 },
-      ],
+      kind: 'rate_limit',
+      metric: 'requests',
+      window: 'minute',
+      limit_amount: 10,
+      conditions: [],
     });
-    expect(created.rules.length).toBe(2);
+    expect(created.kind).toBe('rate_limit');
+    expect(created.limit_amount).toBe(10);
+    expect(created.conditions).toEqual([]);
+    expect(created.status).toBe('active');
 
-    await policies.bind(wsId, created.id, {
-      entityType: 'api_key',
-      entityId: key.record.id,
-    });
-    const apiKeyJobs = await pool.query(
-      "SELECT * FROM publish_jobs WHERE entity_type = 'apikey' AND entity_id = $1",
-      [key.record.id]
+    const jobs = await pool.query(
+      "SELECT * FROM publish_jobs WHERE entity_type = 'policy'"
     );
-    expect(apiKeyJobs.rows.length).toBe(1);
-
-    await policies.bind(wsId, created.id, {
-      entityType: 'workspace',
-      entityId: wsId,
-    });
-    const enfJobs = await pool.query(
-      "SELECT * FROM publish_jobs WHERE entity_type = 'enforcement'"
-    );
-    expect(enfJobs.rows.length).toBe(1);
+    expect(jobs.rows.length).toBe(1);
 
     const updated = await policies.update(wsId, created.id, {
-      rules: [{ metric: 'requests', window: 'minute', limit_amount: 5 }],
+      limit_amount: 5,
+      status: 'archived',
+      conditions: [{ key: 'api_key', value: [created.id] }],
     });
-    expect(updated?.rules.length).toBe(1);
-    expect(updated?.rules[0].limit_amount).toBe(5);
+    expect(updated?.limit_amount).toBe(5);
+    expect(updated?.status).toBe('archived');
+    expect(updated?.conditions).toEqual([
+      { key: 'api_key', value: [created.id] },
+    ]);
 
-    const bindings = await policies.listBindings(wsId, created.id);
-    expect(bindings?.length).toBe(2);
-
-    expect(
-      await policies.unbind(wsId, created.id, {
-        entityType: 'workspace',
-        entityId: wsId,
-      })
-    ).toBe(true);
     expect(await policies.remove(wsId, created.id)).toBe(true);
-  });
-
-  it('rejects binding an api key from another workspace', async () => {
-    if (!DB_URL) return;
-    const policies = createPolicyRepo(pool);
-    const created = await policies.create(wsId, {
-      name: 'p2',
-      rules: [{ metric: 'requests', window: 'minute', limit_amount: 5 }],
-    });
-    await expect(
-      policies.bind(wsId, created.id, {
-        entityType: 'api_key',
-        entityId: '11111111-1111-1111-1111-111111111111',
-      })
-    ).rejects.toThrow('entity_not_in_workspace');
+    expect(await policies.get(wsId, created.id)).toBeNull();
   });
 
   it('upserts, updates and deletes model prices', async () => {
