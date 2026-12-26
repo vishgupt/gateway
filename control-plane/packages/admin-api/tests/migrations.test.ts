@@ -1,7 +1,7 @@
 import { createTestDb } from './helpers/db';
 
 describe('migrations', () => {
-  it('creates core tables', async () => {
+  it('creates the clean baseline schema', async () => {
     const client = await createTestDb();
     try {
       const res = await client.query(
@@ -23,19 +23,38 @@ describe('migrations', () => {
           'model_prices',
         ])
       );
-      const cols = await client.query(
+      for (const legacy of [
+        'configs',
+        'config_versions',
+        'policy_rules',
+        'policy_bindings',
+        'outbox_events',
+      ]) {
+        expect(names).not.toContain(legacy);
+      }
+
+      const wsCols = await client.query(
         "SELECT column_name FROM information_schema.columns WHERE table_name = 'workspaces'"
       );
-      const wsCols = cols.rows.map((r) => r.column_name);
-      expect(wsCols).toContain('release');
-      expect(wsCols).toContain('gateway_settings');
-      expect(wsCols).not.toContain('enforcements');
+      const wsColNames = wsCols.rows.map((r) => r.column_name);
+      expect(wsColNames).toEqual(
+        expect.arrayContaining(['release', 'gateway_settings'])
+      );
+      expect(wsColNames).not.toContain('enforcements');
+
       const orgCols = await client.query(
         "SELECT column_name FROM information_schema.columns WHERE table_name = 'organizations'"
       );
       expect(orgCols.rows.map((r) => r.column_name)).toContain(
         'gateway_settings'
       );
+
+      const keyCols = await client.query(
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'api_keys'"
+      );
+      const keyColNames = keyCols.rows.map((r) => r.column_name);
+      expect(keyColNames).toContain('default_routing_config_id');
+      expect(keyColNames).not.toContain('default_config_id');
     } finally {
       await client.end();
     }
