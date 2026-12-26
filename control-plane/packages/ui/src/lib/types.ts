@@ -75,15 +75,6 @@ export interface Enforcements {
   debug_log?: boolean;
 }
 
-export interface ReleaseSummary {
-  release: number;
-  createdAt: string;
-  routingConfigCount: number;
-  keyCount: number;
-  hasEnforcements: boolean;
-  hasPrices: boolean;
-}
-
 export interface Organization {
   id: string;
   name: string;

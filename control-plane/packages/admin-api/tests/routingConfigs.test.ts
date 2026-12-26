@@ -76,4 +76,75 @@ describe('routing configs versioning', () => {
     const versionsBody = ((await versions.json()) as any).data;
     expect(versionsBody.map((v: any) => v.version_no)).toEqual([2, 1]);
   });
+
+  it('activates any saved version and continues numbering from max', async () => {
+    if (!DB_URL) return;
+    const create = await app.request('/v1/admin/routing-configs', {
+      method: 'POST',
+      headers: headers(),
+      body: JSON.stringify({
+        slug: 'pc-activate',
+        config: { provider: '@openai-prod' },
+      }),
+    });
+    expect(create.status).toBe(201);
+    const created = ((await create.json()) as any).data;
+
+    const update = await app.request(
+      `/v1/admin/routing-configs/${created.id}`,
+      {
+        method: 'PATCH',
+        headers: headers(),
+        body: JSON.stringify({
+          config: { strategy: { mode: 'fallback' }, targets: [] },
+        }),
+      }
+    );
+    expect(update.status).toBe(200);
+
+    const versionsRes = await app.request(
+      `/v1/admin/routing-configs/${created.id}/versions`,
+      { headers: headers() }
+    );
+    const versions = ((await versionsRes.json()) as any).data;
+    expect(versions.map((v: any) => v.version_no)).toEqual([2, 1]);
+    const v1 = versions.find((v: any) => v.version_no === 1);
+
+    const activate = await app.request(
+      `/v1/admin/routing-configs/${created.id}/versions/${v1.id}/activate`,
+      { method: 'POST', headers: headers() }
+    );
+    expect(activate.status).toBe(200);
+    const activated = ((await activate.json()) as any).data;
+    expect(activated.current_version_id).toBe(v1.id);
+    expect(activated.current_version_no).toBe(1);
+    expect(activated.config).toEqual({ provider: '@openai-prod' });
+
+    const afterActivate = await app.request(
+      `/v1/admin/routing-configs/${created.id}`,
+      { headers: headers() }
+    );
+    expect(((await afterActivate.json()) as any).data.current_version_id).toBe(
+      v1.id
+    );
+
+    const editAfter = await app.request(
+      `/v1/admin/routing-configs/${created.id}`,
+      {
+        method: 'PATCH',
+        headers: headers(),
+        body: JSON.stringify({
+          config: { provider: '@openai-prod', retry: { attempts: 2 } },
+        }),
+      }
+    );
+    expect(editAfter.status).toBe(200);
+    expect(((await editAfter.json()) as any).data.current_version_no).toBe(3);
+
+    const badVersion = await app.request(
+      `/v1/admin/routing-configs/${created.id}/versions/11111111-1111-1111-1111-111111111111/activate`,
+      { method: 'POST', headers: headers() }
+    );
+    expect(badVersion.status).toBe(404);
+  });
 });

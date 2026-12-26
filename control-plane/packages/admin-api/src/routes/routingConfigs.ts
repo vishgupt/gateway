@@ -44,6 +44,16 @@ export function routingConfigRoutes(repo: RoutingConfigRepo): Hono<AdminEnv> {
     });
   });
 
+  app.post('/:id/versions/:versionId/activate', async (c) => {
+    const rec = await repo.activateVersion(
+      c.get('auth').workspaceId,
+      c.req.param('id'),
+      c.req.param('versionId')
+    );
+    if (!rec) return c.json({ error: 'not_found' }, 404);
+    return c.json({ data: rec });
+  });
+
   app.patch('/:id', async (c) => {
     const parsed = routingConfigUpdateSchema.safeParse(await c.req.json());
     if (!parsed.success) {

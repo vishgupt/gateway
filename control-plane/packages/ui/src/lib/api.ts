@@ -9,7 +9,6 @@ import type {
   Organization,
   Policy,
   Provider,
-  ReleaseSummary,
   SwitchResult,
   Workspace,
 } from './types';
@@ -147,6 +146,11 @@ export const api = {
         'GET',
         `/v1/admin/routing-configs/${id}/versions`
       ),
+    activate: (id: string, versionId: string) =>
+      request<RoutingConfigRecord>(
+        'POST',
+        `/v1/admin/routing-configs/${id}/versions/${versionId}/activate`
+      ),
   },
 
   apiKeys: {
@@ -198,12 +202,4 @@ export const api = {
     put: (input: Enforcements) =>
       request<Enforcements>('PUT', '/v1/admin/enforcements', input),
   },
-
-  releases: {
-    list: () => request<ReleaseSummary[]>('GET', '/v1/admin/releases'),
-  },
-  rollback: (release: number) =>
-    request<{ release: number; manifest: any }>('POST', '/v1/admin/rollback', {
-      release,
-    }),
 };

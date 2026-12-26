@@ -101,7 +101,11 @@ export function createRoutingConfigRepo(pool: {
         let versionNo = current.current_version_no;
         let config = current.config;
         if (input.config !== undefined) {
-          const nextNo = (current.current_version_no ?? 0) + 1;
+          const maxRes = await client.query(
+            'SELECT COALESCE(MAX(version_no), 0) AS max FROM routing_config_versions WHERE routing_config_id = $1',
+            [id]
+          );
+          const nextNo = Number(maxRes.rows[0].max) + 1;
           const ver = await client.query(
             `INSERT INTO routing_config_versions (routing_config_id, version_no, config)
              VALUES ($1,$2,$3) RETURNING *`,
@@ -139,6 +143,59 @@ export function createRoutingConfigRepo(pool: {
           ...updated.rows[0],
           current_version_no: versionNo,
           config,
+        });
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
+
+    async activateVersion(
+      workspaceId: string,
+      id: string,
+      versionId: string
+    ): Promise<RoutingConfigRecord | null> {
+      const client = await (pool as any).connect();
+      try {
+        await client.query('BEGIN');
+        const cfgRes = await client.query(
+          `SELECT * FROM routing_configs
+           WHERE workspace_id = $1 AND id = $2 AND deleted_at IS NULL
+           FOR UPDATE`,
+          [workspaceId, id]
+        );
+        if (!cfgRes.rows[0]) {
+          await client.query('ROLLBACK');
+          return null;
+        }
+        const verRes = await client.query(
+          `SELECT * FROM routing_config_versions
+           WHERE id = $1 AND routing_config_id = $2`,
+          [versionId, id]
+        );
+        if (!verRes.rows[0]) {
+          await client.query('ROLLBACK');
+          return null;
+        }
+        const updated = await client.query(
+          `UPDATE routing_configs
+           SET current_version_id = $3, updated_at = now()
+           WHERE workspace_id = $1 AND id = $2
+           RETURNING *`,
+          [workspaceId, id, versionId]
+        );
+        await enqueuePublishJob(client, {
+          workspaceId,
+          entityType: 'routing_config',
+          entityId: id,
+        });
+        await client.query('COMMIT');
+        return toRecord({
+          ...updated.rows[0],
+          current_version_no: Number(verRes.rows[0].version_no),
+          config: verRes.rows[0].config,
         });
       } catch (err) {
         await client.query('ROLLBACK');

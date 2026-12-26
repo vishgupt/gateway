@@ -9,7 +9,6 @@ import { ApiKeysPage } from './pages/ApiKeysPage';
 import { PoliciesPage } from './pages/PoliciesPage';
 import { ModelPricesPage } from './pages/ModelPricesPage';
 import { EnforcementsPage } from './pages/EnforcementsPage';
-import { RollbackPage } from './pages/RollbackPage';
 import { OrganizationsPage } from './pages/OrganizationsPage';
 import { WorkspacesPage } from './pages/WorkspacesPage';
 
@@ -36,7 +35,6 @@ export function AppRoutes() {
         <Route path="/policies" element={<PoliciesPage />} />
         <Route path="/model-prices" element={<ModelPricesPage />} />
         <Route path="/enforcements" element={<EnforcementsPage />} />
-        <Route path="/rollback" element={<RollbackPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/overview" replace />} />
     </Routes>

@@ -48,6 +48,7 @@ export function RoutingConfigsPage() {
     config: RoutingConfigRecord | null;
     items: RoutingConfigVersion[];
   }>({ open: false, config: null, items: [] });
+  const [activatingId, setActivatingId] = useState<string | null>(null);
 
   const openModal = (editing: RoutingConfigRecord | null) => {
     setActionError(null);
@@ -107,6 +108,24 @@ export function RoutingConfigsPage() {
       setVersions({ open: true, config, items });
     } catch (err: any) {
       setActionError(err?.message ?? 'Failed to load versions');
+    }
+  };
+
+  const onActivateVersion = async (versionId: string) => {
+    if (!versions.config) return;
+    setActionError(null);
+    setActivatingId(versionId);
+    try {
+      const updated = await api.routingConfigs.activate(
+        versions.config.id,
+        versionId
+      );
+      setVersions((prev) => ({ ...prev, config: updated }));
+      reload();
+    } catch (err: any) {
+      setActionError(err?.message ?? 'Failed to activate version');
+    } finally {
+      setActivatingId(null);
     }
   };
 
@@ -279,20 +298,46 @@ export function RoutingConfigsPage() {
             </Button>
           }
         >
+          <ErrorBanner message={actionError} />
           <div className="space-y-3">
-            {versions.items.map((v) => (
-              <div
-                key={v.id}
-                className="overflow-hidden rounded-xl border border-slate-200"
-              >
-                <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-3 py-2">
-                  <Badge tone="indigo">v{v.version_no}</Badge>
+            {versions.items.map((v) => {
+              const active = versions.config?.current_version_id === v.id;
+              return (
+                <div
+                  key={v.id}
+                  data-testid={`version-${v.id}`}
+                  className={`overflow-hidden rounded-xl border ${
+                    active ? 'border-indigo-300' : 'border-slate-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-3 py-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <Badge tone="indigo">v{v.version_no}</Badge>
+                      {active && <Badge tone="green">active</Badge>}
+                      <span className="text-[11px] text-slate-500">
+                        {new Date(v.published_at).toLocaleString()}
+                      </span>
+                    </div>
+                    {!active && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={activatingId === v.id}
+                        onClick={() => onActivateVersion(v.id)}
+                      >
+                        {activatingId === v.id
+                          ? 'Activating…'
+                          : 'Use this version'}
+                      </Button>
+                    )}
+                  </div>
+                  <pre className="overflow-x-auto bg-slate-950 p-3 font-mono text-xs leading-relaxed text-slate-100">
+                    {JSON.stringify(v.config, null, 2)}
+                  </pre>
                 </div>
-                <pre className="overflow-x-auto bg-slate-950 p-3 font-mono text-xs leading-relaxed text-slate-100">
-                  {JSON.stringify(v.config, null, 2)}
-                </pre>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </Modal>
       )}

@@ -83,67 +83,6 @@ async function pruneReleases(
   await deps.store.delete(...manifestsToDelete, ...Array.from(keysToDelete));
 }
 
-export async function publishRollback(
-  deps: PublisherDeps,
-  workspaceId: string,
-  targetRelease: number
-): Promise<
-  | { ok: true; release: number; manifest: WorkspaceManifest }
-  | { ok: false; error: 'workspace_not_found' | 'release_not_found' }
-> {
-  const client = await deps.pool.connect();
-  try {
-    await client.query('BEGIN');
-    const wsRes = await client.query(
-      'SELECT id, release FROM workspaces WHERE id = $1 FOR UPDATE',
-      [workspaceId]
-    );
-    const ws = wsRes.rows[0];
-    if (!ws) {
-      await client.query('ROLLBACK');
-      return { ok: false, error: 'workspace_not_found' };
-    }
-    const targetRes = await client.query(
-      'SELECT manifest FROM release_manifests WHERE workspace_id = $1 AND release = $2',
-      [workspaceId, targetRelease]
-    );
-    const targetManifest = targetRes.rows[0]?.manifest;
-    if (!targetManifest) {
-      await client.query('ROLLBACK');
-      return { ok: false, error: 'release_not_found' };
-    }
-    const newRelease = Number(ws.release ?? 0) + 1;
-    const manifest: WorkspaceManifest = {
-      ...targetManifest,
-      workspaceId,
-      release: newRelease,
-    };
-    if ((manifest as any).prices === undefined) manifest.prices = null;
-    await deps.store.putManifest(workspaceId, newRelease, manifest);
-    await client.query(
-      'INSERT INTO release_manifests (workspace_id, release, manifest) VALUES ($1,$2,$3)',
-      [workspaceId, newRelease, manifest]
-    );
-    await client.query(
-      'UPDATE workspaces SET release = $2, updated_at = now() WHERE id = $1',
-      [workspaceId, newRelease]
-    );
-    await client.query('COMMIT');
-    try {
-      await deps.store.setRelease(workspaceId, newRelease);
-      await pruneReleases(deps, workspaceId, newRelease);
-    } catch (err) {
-      console.error('post-commit rollback cleanup error', err);
-    }
-    return { ok: true, release: newRelease, manifest };
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    client.release();
-  }
-}
-
 export interface PublisherDeps {
   pool: {
     query: (sql: string, params?: any[]) => Promise<any>;

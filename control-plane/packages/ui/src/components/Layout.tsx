@@ -6,7 +6,6 @@ import {
   CircleDollarSign,
   FileJson2,
   FolderKanban,
-  History,
   KeyRound,
   LayoutDashboard,
   LogOut,
@@ -44,7 +43,6 @@ const navSections = [
       { to: '/policies', label: 'Policies', icon: ShieldCheck },
       { to: '/model-prices', label: 'Model Prices', icon: CircleDollarSign },
       { to: '/enforcements', label: 'Enforcements', icon: SlidersHorizontal },
-      { to: '/rollback', label: 'Rollback', icon: History },
     ],
   },
 ];

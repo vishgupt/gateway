@@ -3,7 +3,7 @@ import {
   createArtifactStore,
   createMemoryKeyValue,
 } from '@gateway/control-schema';
-import { publishPendingOnce, publishRollback } from '../src/publisher';
+import { publishPendingOnce } from '../src/publisher';
 import { createProviderRepo } from '../src/repositories/providers';
 import { createRoutingConfigRepo } from '../src/repositories/routingConfigs';
 import { createApiKeyRepo } from '../src/repositories/apiKeys';
@@ -106,34 +106,5 @@ describe('publisher hardening', () => {
 
     // The key artifact is referenced by retained manifests, so it survives.
     expect(await store.getArtifact('key', key.record.id, 1)).not.toBeNull();
-  });
-
-  it('rolls back to a retained release by creating a new release', async () => {
-    if (!DB_URL) return;
-    const store = createArtifactStore(createMemoryKeyValue());
-    const { providers, provider, config } = await seedProviderConfigKey();
-    await publishPendingOnce({ pool, store }); // release 1 (sk-1)
-    await providers.update(wsId, provider.id, {
-      credentials: { api_key: 'sk-2' },
-    });
-    await publishPendingOnce({ pool, store }); // release 2 (sk-2)
-
-    const result = await publishRollback({ pool, store }, wsId, 1);
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.release).toBe(3);
-      expect(result.manifest.routingConfigs[config.id]).toBe(1);
-    }
-    const ws = await pool.query(
-      'SELECT release FROM workspaces WHERE id = $1',
-      [wsId]
-    );
-    expect(Number(ws.rows[0].release)).toBe(3);
-    expect(await store.getManifest(wsId, 3)).not.toBeNull();
-    const cfg1 = await store.getArtifact('rcfg', config.id, 1);
-    expect(cfg1.config.apiKey).toBe('sk-1');
-
-    const missing = await publishRollback({ pool, store }, wsId, 99);
-    expect(missing).toEqual({ ok: false, error: 'release_not_found' });
   });
 });
