@@ -4,7 +4,7 @@ import {
 } from '../src/artifactStore';
 
 describe('artifact store', () => {
-  it('round-trips versioned artifacts, manifests and release pointer', async () => {
+  it('round-trips versioned artifacts, manifests and deployment pointer', async () => {
     const store = createArtifactStore(createMemoryKeyValue());
     await store.putArtifact('rcfg', 'c1', 3, { routingConfigId: 'rcfg-1' });
     expect(await store.getArtifact('rcfg', 'c1', 3)).toEqual({
@@ -14,7 +14,7 @@ describe('artifact store', () => {
 
     await store.putManifest('ws1', 3, {
       workspaceId: 'ws1',
-      release: 3,
+      version: 3,
       routingConfigs: { c1: 3 },
       keys: {},
       gatewaySettings: null,
@@ -24,7 +24,7 @@ describe('artifact store', () => {
       c1: 3,
     });
 
-    await store.setRelease('ws1', 3);
-    expect(await store.getRelease('ws1')).toBe(3);
+    await store.setDeploymentVersion('ws1', 3);
+    expect(await store.getDeploymentVersion('ws1')).toBe(3);
   });
 });

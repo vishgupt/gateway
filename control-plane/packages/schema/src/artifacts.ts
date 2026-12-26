@@ -61,7 +61,7 @@ export interface PriceArtifact {
 
 export interface WorkspaceManifest {
   workspaceId: string;
-  release: number;
+  version: number;
   routingConfigs: Record<string, number>;
   keys: Record<string, number>;
   gatewaySettings: number | null;
@@ -76,12 +76,12 @@ export function artifactRedisKey(
   return `artifact:${type}:${id}@${version}`;
 }
 
-export function manifestRedisKey(workspaceId: string, release: number): string {
-  return `manifest:${workspaceId}:${release}`;
+export function manifestRedisKey(workspaceId: string, version: number): string {
+  return `manifest:${workspaceId}:${version}`;
 }
 
-export function releaseRedisKey(workspaceId: string): string {
-  return `release:${workspaceId}`;
+export function deploymentRedisKey(workspaceId: string): string {
+  return `deployment:${workspaceId}`;
 }
 
 export function artifactRefId(ref: ArtifactRef): string {

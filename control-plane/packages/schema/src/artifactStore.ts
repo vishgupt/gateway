@@ -2,8 +2,8 @@ import {
   ArtifactType,
   WorkspaceManifest,
   artifactRedisKey,
+  deploymentRedisKey,
   manifestRedisKey,
-  releaseRedisKey,
 } from './artifacts';
 
 export interface KeyValueClient {
@@ -27,15 +27,15 @@ export interface ArtifactStore {
   ): Promise<T | null>;
   putManifest(
     workspaceId: string,
-    release: number,
+    version: number,
     manifest: WorkspaceManifest
   ): Promise<void>;
   getManifest(
     workspaceId: string,
-    release: number
+    version: number
   ): Promise<WorkspaceManifest | null>;
-  setRelease(workspaceId: string, release: number): Promise<void>;
-  getRelease(workspaceId: string): Promise<number | null>;
+  setDeploymentVersion(workspaceId: string, version: number): Promise<void>;
+  getDeploymentVersion(workspaceId: string): Promise<number | null>;
   delete(...keys: string[]): Promise<void>;
 }
 
@@ -51,21 +51,21 @@ export function createArtifactStore(kv: KeyValueClient): ArtifactStore {
       const raw = await kv.get(artifactRedisKey(type, id, version));
       return raw ? JSON.parse(raw) : null;
     },
-    async putManifest(workspaceId, release, manifest) {
+    async putManifest(workspaceId, version, manifest) {
       await kv.set(
-        manifestRedisKey(workspaceId, release),
+        manifestRedisKey(workspaceId, version),
         JSON.stringify(manifest)
       );
     },
-    async getManifest(workspaceId, release) {
-      const raw = await kv.get(manifestRedisKey(workspaceId, release));
+    async getManifest(workspaceId, version) {
+      const raw = await kv.get(manifestRedisKey(workspaceId, version));
       return raw ? JSON.parse(raw) : null;
     },
-    async setRelease(workspaceId, release) {
-      await kv.set(releaseRedisKey(workspaceId), String(release));
+    async setDeploymentVersion(workspaceId, version) {
+      await kv.set(deploymentRedisKey(workspaceId), String(version));
     },
-    async getRelease(workspaceId) {
-      const raw = await kv.get(releaseRedisKey(workspaceId));
+    async getDeploymentVersion(workspaceId) {
+      const raw = await kv.get(deploymentRedisKey(workspaceId));
       return raw === null ? null : Number(raw);
     },
     async delete(...keys) {

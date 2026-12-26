@@ -14,7 +14,7 @@ describe('config service postgres fallback', () => {
     const store = createArtifactStore(createMemoryKeyValue());
     const manifest = {
       workspaceId: 'ws-1',
-      release: 2,
+      version: 2,
       routingConfigs: { 'cfg-1': 2 },
       keys: { 'key-1': 2 },
       gatewaySettings: 2,
@@ -113,7 +113,7 @@ describe('config service postgres fallback', () => {
     const store = createArtifactStore(createMemoryKeyValue());
     const manifest = {
       workspaceId: 'ws-9',
-      release: 1,
+      version: 1,
       routingConfigs: {},
       keys: {},
       gatewaySettings: null,

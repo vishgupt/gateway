@@ -8,10 +8,10 @@ import { ArtifactStoreLike } from './store';
 import { artifactKey, artifactRefId, manifestKey } from './keys';
 
 export interface Snapshot {
-  release: number;
+  version: number;
   manifest: {
     workspaceId: string;
-    release: number;
+    version: number;
     routingConfigs: Record<string, number>;
     keys: Record<string, number>;
     gatewaySettings: number | null;
@@ -53,7 +53,7 @@ export class WorkspaceSyncer {
     keyHash?: string
   ): Promise<void> {
     await this.opts.store.set(
-      manifestKey(data.workspaceId, data.release),
+      manifestKey(data.workspaceId, data.version),
       data.manifest
     );
     if (data.artifacts.key) {
@@ -95,7 +95,7 @@ export class WorkspaceSyncer {
       );
     }
     this.snapshots.set(data.workspaceId, {
-      release: data.release,
+      version: data.version,
       manifest: data.manifest,
       lastCheckedAt: this.now(),
     });
@@ -144,15 +144,15 @@ export class WorkspaceSyncer {
     );
   }
 
-  async applyRelease(
+  async applyDeployment(
     workspaceId: string,
-    release: number,
+    version: number,
     ctx: SyncContext
   ): Promise<boolean> {
     const manifest = await this.opts.client.fetchManifest(
       ctx,
       workspaceId,
-      release
+      version
     );
     if (!manifest) return false;
     const previous = this.snapshots.get(workspaceId) ?? null;
@@ -175,10 +175,10 @@ export class WorkspaceSyncer {
         fetched![key]
       );
     }
-    await this.opts.store.set(manifestKey(workspaceId, release), manifest);
+    await this.opts.store.set(manifestKey(workspaceId, version), manifest);
     const now = this.now();
     this.snapshots.set(workspaceId, {
-      release,
+      version,
       manifest,
       lastCheckedAt: now,
     });
@@ -197,14 +197,16 @@ export class WorkspaceSyncer {
     if (!snapshot) return;
     if (this.now() - snapshot.lastCheckedAt < this.opts.pollIntervalMs) return;
     try {
-      const releases = await this.opts.client.fetchReleases(ctx, [workspaceId]);
-      const remote = releases[workspaceId] as number | undefined;
+      const versions = await this.opts.client.fetchDeployments(ctx, [
+        workspaceId,
+      ]);
+      const remote = versions[workspaceId] as number | undefined;
       if (remote === undefined || remote === null) {
         this.evictWorkspace(workspaceId);
         return;
       }
-      if (remote > snapshot.release) {
-        await this.applyRelease(workspaceId, remote, ctx);
+      if (remote > snapshot.version) {
+        await this.applyDeployment(workspaceId, remote, ctx);
       } else {
         snapshot.lastCheckedAt = this.now();
       }
@@ -223,17 +225,17 @@ export class WorkspaceSyncer {
       .map(([ws]) => ws);
     if (!due.length) return;
     try {
-      const releases = await this.opts.client.fetchReleases(ctx, due);
+      const versions = await this.opts.client.fetchDeployments(ctx, due);
       for (const ws of due) {
         const snap = this.snapshots.get(ws);
         if (!snap) continue;
-        const remote = releases[ws] as number | undefined;
+        const remote = versions[ws] as number | undefined;
         if (remote === undefined || remote === null) {
           this.evictWorkspace(ws);
           continue;
         }
-        if (remote > snap.release) {
-          await this.applyRelease(ws, remote, ctx);
+        if (remote > snap.version) {
+          await this.applyDeployment(ws, remote, ctx);
         } else {
           snap.lastCheckedAt = this.now();
         }

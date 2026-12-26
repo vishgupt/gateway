@@ -5,7 +5,7 @@ import { httpConfigSyncClient } from '../../../../../src/middlewares/configResol
 jest.mock('../../../../../src/middlewares/configResolver/client', () => ({
   httpConfigSyncClient: {
     bootstrap: jest.fn(),
-    fetchReleases: jest.fn(),
+    fetchDeployments: jest.fn(),
     fetchManifest: jest.fn(),
     fetchArtifactsBatch: jest.fn(),
   },
@@ -13,7 +13,7 @@ jest.mock('../../../../../src/middlewares/configResolver/client', () => ({
 
 const mockedClient = httpConfigSyncClient as unknown as {
   bootstrap: jest.Mock;
-  fetchReleases: jest.Mock;
+  fetchDeployments: jest.Mock;
   fetchManifest: jest.Mock;
   fetchArtifactsBatch: jest.Mock;
 };
@@ -56,11 +56,11 @@ describe('configResolver (version-based)', () => {
       status: 200,
       data: {
         workspaceId: 'ws-1',
-        release: 1,
+        version: 1,
         keyId: 'key-1',
         manifest: {
           workspaceId: 'ws-1',
-          release: 1,
+          version: 1,
           routingConfigs: { 'cfg-1': 1 },
           keys: { 'key-1': 1 },
           gatewaySettings: null,
@@ -121,10 +121,10 @@ describe('configResolver (version-based)', () => {
       status: 200,
       data: {
         workspaceId: 'ws-3',
-        release: 1,
+        version: 1,
         manifest: {
           workspaceId: 'ws-3',
-          release: 1,
+          version: 1,
           routingConfigs: { 'cfg-3': 1 },
           keys: {},
           gatewaySettings: 1,
@@ -172,16 +172,16 @@ describe('configResolver (version-based)', () => {
     expect(body.debugLog).toBe(true);
   });
 
-  it('rejects revoked key after release refresh', async () => {
+  it('rejects revoked key after deployment refresh', async () => {
     mockedClient.bootstrap.mockResolvedValueOnce({
       status: 200,
       data: {
         workspaceId: 'ws-2',
-        release: 1,
+        version: 1,
         keyId: 'key-2',
         manifest: {
           workspaceId: 'ws-2',
-          release: 1,
+          version: 1,
           routingConfigs: { 'cfg-2': 1 },
           keys: { 'key-2': 1 },
           gatewaySettings: null,
@@ -206,10 +206,10 @@ describe('configResolver (version-based)', () => {
     });
     expect(first.status).toBe(200);
 
-    mockedClient.fetchReleases.mockResolvedValueOnce({ 'ws-2': 2 });
+    mockedClient.fetchDeployments.mockResolvedValueOnce({ 'ws-2': 2 });
     mockedClient.fetchManifest.mockResolvedValueOnce({
       workspaceId: 'ws-2',
-      release: 2,
+      version: 2,
       routingConfigs: { 'cfg-2': 1 },
       keys: { 'key-2': 2 },
       gatewaySettings: null,

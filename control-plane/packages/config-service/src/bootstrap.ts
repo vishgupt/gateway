@@ -27,7 +27,7 @@ export async function resolveBootstrap(
       status: 200;
       data: {
         workspaceId: string;
-        release: number;
+        version: number;
         manifest: any;
         keyId?: string;
         artifacts: {
@@ -41,7 +41,7 @@ export async function resolveBootstrap(
   | { status: 401 | 404; error: string }
 > {
   let workspaceId: string | undefined;
-  let release: number | undefined;
+  let version: number | undefined;
   let keyId: string | undefined;
 
   if (input.apiKey) {
@@ -57,7 +57,7 @@ export async function resolveBootstrap(
     const row = res.rows[0];
     if (!row) return { status: 401, error: 'invalid_api_key' };
     workspaceId = row.workspace_id;
-    release = Number(row.version);
+    version = Number(row.version);
     keyId = row.key_id;
   }
 
@@ -81,13 +81,13 @@ export async function resolveBootstrap(
     }
     if (!workspaceId) {
       workspaceId = row.workspace_id;
-      release = Number(row.version);
+      version = Number(row.version);
     }
   }
 
   if (!workspaceId) return { status: 401, error: 'invalid_api_key' };
 
-  if (release === undefined) {
+  if (version === undefined) {
     const res = await deps.query(
       `SELECT w.id, d.version
        FROM workspaces w
@@ -99,14 +99,14 @@ export async function resolveBootstrap(
     if (res.rows[0].version === null || res.rows[0].version === undefined) {
       return { status: 404, error: 'manifest_not_found' };
     }
-    release = Number(res.rows[0].version);
+    version = Number(res.rows[0].version);
   }
 
   const manifest = await getManifestWithFallback(
     deps.store,
     deps.query,
     workspaceId,
-    release
+    version
   );
   if (!manifest) return { status: 404, error: 'manifest_not_found' };
 
@@ -181,7 +181,7 @@ export async function resolveBootstrap(
     status: 200,
     data: {
       workspaceId,
-      release,
+      version,
       manifest,
       ...(keyId ? { keyId } : {}),
       artifacts,

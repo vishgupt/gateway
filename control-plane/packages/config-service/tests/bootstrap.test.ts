@@ -12,7 +12,7 @@ describe('resolveBootstrap', () => {
     const store = createArtifactStore(createMemoryKeyValue());
     await store.putManifest('ws-1', 2, {
       workspaceId: 'ws-1',
-      release: 2,
+      version: 2,
       routingConfigs: { 'cfg-1': 2 },
       keys: { 'key-1': 2 },
       gatewaySettings: null,
@@ -42,7 +42,7 @@ describe('resolveBootstrap', () => {
     expect(out.status).toBe(200);
     if (out.status === 200) {
       expect(out.data.workspaceId).toBe('ws-1');
-      expect(out.data.release).toBe(2);
+      expect(out.data.version).toBe(2);
       expect(out.data.keyId).toBe('key-1');
       expect(out.data.artifacts.routingConfig.config.apiKey).toBe('sk-1');
       expect(out.data.artifacts.key.status).toBe('active');
@@ -62,7 +62,7 @@ describe('resolveBootstrap', () => {
     const store = createArtifactStore(createMemoryKeyValue());
     await store.putManifest('ws-1', 3, {
       workspaceId: 'ws-1',
-      release: 3,
+      version: 3,
       routingConfigs: { 'cfg-1': 3 },
       keys: {},
       gatewaySettings: null,

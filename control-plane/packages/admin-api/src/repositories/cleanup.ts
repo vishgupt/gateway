@@ -2,7 +2,7 @@ import {
   ArtifactStore,
   artifactRedisKey,
   manifestRedisKey,
-  releaseRedisKey,
+  deploymentRedisKey,
 } from '@gateway/control-schema';
 
 type Queryable = { query: (sql: string, params?: any[]) => Promise<any> };
@@ -19,7 +19,7 @@ export async function collectWorkspaceArtifactKeys(
     [workspaceIds]
   );
   const keys = new Set<string>();
-  for (const wsId of workspaceIds) keys.add(releaseRedisKey(wsId));
+  for (const wsId of workspaceIds) keys.add(deploymentRedisKey(wsId));
   for (const row of res.rows) {
     const wsId = row.workspace_id;
     const version = Number(row.version);

@@ -11,10 +11,10 @@ export interface ArtifactRef {
 
 export interface BootstrapResponseData {
   workspaceId: string;
-  release: number;
+  version: number;
   manifest: {
     workspaceId: string;
-    release: number;
+    version: number;
     routingConfigs: Record<string, number>;
     keys: Record<string, number>;
     gatewaySettings: number | null;
@@ -34,14 +34,14 @@ export interface ConfigSyncClient {
     ctx: SyncContext,
     input: { apiKey?: string; routingConfigId?: string }
   ): Promise<{ status: number; data?: BootstrapResponseData; error?: string }>;
-  fetchReleases(
+  fetchDeployments(
     ctx: SyncContext,
     workspaceIds: string[]
   ): Promise<Record<string, number>>;
   fetchManifest(
     ctx: SyncContext,
     workspaceId: string,
-    release: number
+    version: number
   ): Promise<any | null>;
   fetchArtifactsBatch(
     ctx: SyncContext,
@@ -69,22 +69,22 @@ export const httpConfigSyncClient: ConfigSyncClient = {
     }
     return { status: res.status, error: 'bootstrap_failed' };
   },
-  async fetchReleases(ctx, workspaceIds) {
+  async fetchDeployments(ctx, workspaceIds) {
     const res = await fetch(
-      `${ctx.baseUrl.replace(/\/$/, '')}/internal/releases`,
+      `${ctx.baseUrl.replace(/\/$/, '')}/internal/deployments`,
       {
         method: 'POST',
         headers: headers(ctx),
         body: JSON.stringify({ workspaceIds }),
       }
     );
-    if (!res.ok) throw new Error('releases_failed');
+    if (!res.ok) throw new Error('deployments_failed');
     const body: any = await res.json();
     return body.data ?? {};
   },
-  async fetchManifest(ctx, workspaceId, release) {
+  async fetchManifest(ctx, workspaceId, version) {
     const res = await fetch(
-      `${ctx.baseUrl.replace(/\/$/, '')}/internal/manifests/${workspaceId}/${release}`,
+      `${ctx.baseUrl.replace(/\/$/, '')}/internal/manifests/${workspaceId}/${version}`,
       { headers: headers(ctx) }
     );
     if (!res.ok) return null;

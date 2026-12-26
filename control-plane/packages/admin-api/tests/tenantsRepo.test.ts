@@ -81,11 +81,11 @@ describe('tenant repositories', () => {
     const deployed = await deployWorkspace({ pool, store }, ws.id);
     expect(deployed.ok).toBe(true);
     expect(await store.getManifest(ws.id, 1)).not.toBeNull();
-    expect(await store.getRelease(ws.id)).toBe(1);
+    expect(await store.getDeploymentVersion(ws.id)).toBe(1);
 
     expect(await workspaces.remove(ws.id, store)).toBe(true);
     expect(await store.getManifest(ws.id, 1)).toBeNull();
-    expect(await store.getRelease(ws.id)).toBeNull();
+    expect(await store.getDeploymentVersion(ws.id)).toBeNull();
     expect(await store.getArtifact('rcfg', cfg.id, 1)).toBeNull();
     expect(await workspaces.get(ws.id)).toBeNull();
 

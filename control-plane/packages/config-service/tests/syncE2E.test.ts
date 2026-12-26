@@ -72,16 +72,16 @@ describe('config sync end-to-end', () => {
     });
     expect(boot.status).toBe(200);
     const bootData = ((await boot.json()) as any).data;
-    expect(bootData.release).toBe(1);
+    expect(bootData.version).toBe(1);
     expect(bootData.artifacts.routingConfig.config.apiKey).toBe('sk-1');
 
-    // Provider credential rotation -> new release + new config artifact.
+    // Provider credential rotation -> new deployment + new config artifact.
     await providers.update(wsId, provider.id, {
       credentials: { api_key: 'sk-2' },
     });
     expect((await deployWorkspace({ pool, store }, wsId)).ok).toBe(true);
 
-    const rel = await app.request('/internal/releases', {
+    const rel = await app.request('/internal/deployments', {
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify({ workspaceIds: [wsId] }),

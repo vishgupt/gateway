@@ -18,7 +18,7 @@ describe('config service endpoints', () => {
       store,
       token,
     });
-    const res = await app.request('/internal/releases', {
+    const res = await app.request('/internal/deployments', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: '{}',
@@ -29,10 +29,10 @@ describe('config service endpoints', () => {
   it('returns releases map', async () => {
     const store = createArtifactStore(createMemoryKeyValue());
     const pool = {
-      query: async () => ({ rows: [{ id: 'ws-1', release: '4' }] }),
+      query: async () => ({ rows: [{ id: 'ws-1', version: '4' }] }),
     };
     const app = createConfigServiceApp({ pool, store, token });
-    const res = await app.request('/internal/releases', {
+    const res = await app.request('/internal/deployments', {
       method: 'POST',
       headers,
       body: JSON.stringify({ workspaceIds: ['ws-1'] }),
@@ -45,7 +45,7 @@ describe('config service endpoints', () => {
     const store = createArtifactStore(createMemoryKeyValue());
     await store.putManifest('ws-1', 2, {
       workspaceId: 'ws-1',
-      release: 2,
+      version: 2,
       routingConfigs: {},
       keys: {},
       gatewaySettings: null,
@@ -65,7 +65,7 @@ describe('config service endpoints', () => {
       headers,
     });
     expect(manifest.status).toBe(200);
-    expect(((await manifest.json()) as any).data.release).toBe(2);
+    expect(((await manifest.json()) as any).data.version).toBe(2);
 
     const missing = await app.request('/internal/manifests/ws-1/9', {
       headers,

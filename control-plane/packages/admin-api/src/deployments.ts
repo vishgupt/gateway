@@ -5,7 +5,6 @@ import {
   compileKeyFromSnapshot,
   compilePriceFromSnapshot,
   compileRoutingConfigFromSnapshot,
-  manifestRedisKey,
 } from '@gateway/control-schema';
 
 export interface DeploymentDeps {
@@ -228,7 +227,7 @@ export async function deployWorkspace(
   try {
     const manifest: any = {
       workspaceId,
-      release: version,
+      version,
       routingConfigs: {},
       keys: {},
       gatewaySettings: version,
@@ -297,7 +296,7 @@ export async function deployWorkspace(
       activateClient.release();
     }
     try {
-      await deps.store.setRelease(workspaceId, version);
+      await deps.store.setDeploymentVersion(workspaceId, version);
     } catch (err) {
       console.error('post-commit deployment pointer error', err);
     }
@@ -317,29 +316,4 @@ export async function deployWorkspace(
       message,
     };
   }
-}
-
-export function deploymentArtifactKeys(manifest: any): string[] {
-  const keys: string[] = [];
-  if (!manifest) return keys;
-  for (const [id, version] of Object.entries(manifest.routingConfigs ?? {})) {
-    keys.push(`artifact:rcfg:${id}@${Number(version)}`);
-  }
-  for (const [id, version] of Object.entries(manifest.keys ?? {})) {
-    keys.push(`artifact:key:${id}@${Number(version)}`);
-  }
-  if (
-    manifest.gatewaySettings !== null &&
-    manifest.gatewaySettings !== undefined
-  ) {
-    keys.push(
-      `artifact:gs:${manifest.workspaceId}@${Number(manifest.gatewaySettings)}`
-    );
-  }
-  if (manifest.prices !== null && manifest.prices !== undefined) {
-    keys.push(
-      `artifact:price:${manifest.workspaceId}@${Number(manifest.prices)}`
-    );
-  }
-  return keys;
 }

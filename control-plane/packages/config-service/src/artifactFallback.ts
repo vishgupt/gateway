@@ -15,18 +15,18 @@ export async function getManifestWithFallback(
   store: ArtifactStore,
   query: Query,
   workspaceId: string,
-  release: number
+  version: number
 ): Promise<WorkspaceManifest | null> {
-  const cached = await store.getManifest(workspaceId, release);
+  const cached = await store.getManifest(workspaceId, version);
   if (cached) return cached;
   const res = await query(
     `SELECT manifest FROM workspace_deployments
      WHERE workspace_id = $1 AND version = $2 AND manifest IS NOT NULL`,
-    [workspaceId, release]
+    [workspaceId, version]
   );
   const manifest = res.rows[0]?.manifest ?? null;
   if (!manifest) return null;
-  await store.putManifest(workspaceId, release, manifest);
+  await store.putManifest(workspaceId, version, manifest);
   return manifest;
 }
 

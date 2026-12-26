@@ -36,31 +36,31 @@ export function createConfigServiceApp(deps: ConfigServiceDeps): Hono {
     return c.json({ data: result.data });
   });
 
-  app.post('/internal/releases', async (c) => {
+  app.post('/internal/deployments', async (c) => {
     if (!authorized(c)) return c.json({ error: 'unauthorized' }, 401);
     const body = (await c.req.json().catch(() => ({}))) as any;
     const ids: string[] = body.workspaceIds ?? [];
     const res = await deps.pool.query(
-      `SELECT w.id, COALESCE(d.version, 0) AS release
+      `SELECT w.id, COALESCE(d.version, 0) AS version
        FROM workspaces w
        LEFT JOIN workspace_deployments d ON d.id = w.active_deployment_id
        WHERE w.id = ANY($1::uuid[])`,
       [ids]
     );
     const data: Record<string, number> = {};
-    for (const row of res.rows) data[row.id] = Number(row.release);
+    for (const row of res.rows) data[row.id] = Number(row.version);
     return c.json({ data });
   });
 
-  app.get('/internal/manifests/:ws/:release', async (c) => {
+  app.get('/internal/manifests/:ws/:version', async (c) => {
     if (!authorized(c)) return c.json({ error: 'unauthorized' }, 401);
     const ws = c.req.param('ws');
-    const release = Number(c.req.param('release'));
+    const version = Number(c.req.param('version'));
     const manifest = await getManifestWithFallback(
       deps.store,
       (sql, params) => deps.pool.query(sql, params),
       ws,
-      release
+      version
     );
     if (!manifest) return c.json({ error: 'manifest_not_found' }, 404);
     return c.json({ data: manifest });

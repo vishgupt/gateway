@@ -4,7 +4,7 @@ import { createArtifactStore } from '../../../../../src/middlewares/configResolv
 function makeClient(overrides: any = {}) {
   return {
     bootstrap: jest.fn(),
-    fetchReleases: jest.fn(),
+    fetchDeployments: jest.fn(),
     fetchManifest: jest.fn(),
     fetchArtifactsBatch: jest.fn(),
     ...overrides,
@@ -14,7 +14,7 @@ function makeClient(overrides: any = {}) {
 const ctx = { baseUrl: 'http://cs.local', token: 'tok' };
 
 describe('WorkspaceSyncer', () => {
-  it('polls only when interval elapsed and swaps on release change', async () => {
+  it('polls only when interval elapsed and swaps on deployment change', async () => {
     let now = 1000;
     const client = makeClient();
     const store = createArtifactStore();
@@ -26,10 +26,10 @@ describe('WorkspaceSyncer', () => {
     });
     await syncer.seedFromBootstrap({
       workspaceId: 'ws-1',
-      release: 1,
+      version: 1,
       manifest: {
         workspaceId: 'ws-1',
-        release: 1,
+        version: 1,
         routingConfigs: { 'cfg-1': 1 },
         keys: {},
         gatewaySettings: null,
@@ -45,20 +45,20 @@ describe('WorkspaceSyncer', () => {
     // Within interval: no poll.
     now = 1500;
     await syncer.ensureFresh('ws-1', ctx);
-    expect(client.fetchReleases).not.toHaveBeenCalled();
+    expect(client.fetchDeployments).not.toHaveBeenCalled();
 
-    // After interval: release unchanged -> just updates timestamp.
+    // After interval: version unchanged -> just updates timestamp.
     now = 2500;
-    client.fetchReleases.mockResolvedValueOnce({ 'ws-1': 1 });
+    client.fetchDeployments.mockResolvedValueOnce({ 'ws-1': 1 });
     await syncer.ensureFresh('ws-1', ctx);
-    expect(client.fetchReleases).toHaveBeenCalledWith(ctx, ['ws-1']);
+    expect(client.fetchDeployments).toHaveBeenCalledWith(ctx, ['ws-1']);
 
-    // Next interval: release 2 -> manifest fetched, diff pulls only cfg-1@2.
+    // Next interval: version 2 -> manifest fetched, diff pulls only rcfg-1@2.
     now = 4000;
-    client.fetchReleases.mockResolvedValueOnce({ 'ws-1': 2 });
+    client.fetchDeployments.mockResolvedValueOnce({ 'ws-1': 2 });
     client.fetchManifest.mockResolvedValueOnce({
       workspaceId: 'ws-1',
-      release: 2,
+      version: 2,
       routingConfigs: { 'cfg-1': 2 },
       keys: {},
       gatewaySettings: null,
@@ -86,7 +86,7 @@ describe('WorkspaceSyncer', () => {
       { type: 'price', id: 'ws-1', version: 2 },
     ]);
     const snap = syncer.getSnapshot('ws-1');
-    expect(snap?.release).toBe(2);
+    expect(snap?.version).toBe(2);
   });
 
   it('keeps old snapshot when fetch fails', async () => {
@@ -100,10 +100,10 @@ describe('WorkspaceSyncer', () => {
     });
     await syncer.seedFromBootstrap({
       workspaceId: 'ws-1',
-      release: 1,
+      version: 1,
       manifest: {
         workspaceId: 'ws-1',
-        release: 1,
+        version: 1,
         routingConfigs: {},
         keys: {},
         gatewaySettings: null,
@@ -111,9 +111,9 @@ describe('WorkspaceSyncer', () => {
       artifacts: {},
     });
     now = 500;
-    client.fetchReleases.mockRejectedValueOnce(new Error('down'));
+    client.fetchDeployments.mockRejectedValueOnce(new Error('down'));
     await syncer.ensureFresh('ws-1', ctx);
-    expect(syncer.getSnapshot('ws-1')?.release).toBe(1);
+    expect(syncer.getSnapshot('ws-1')?.version).toBe(1);
   });
 
   it('evicts snapshot and key mapping when workspace is deleted', async () => {
@@ -128,11 +128,11 @@ describe('WorkspaceSyncer', () => {
     await syncer.seedFromBootstrap(
       {
         workspaceId: 'ws-del',
-        release: 1,
+        version: 1,
         keyId: 'key-del',
         manifest: {
           workspaceId: 'ws-del',
-          release: 1,
+          version: 1,
           routingConfigs: {},
           keys: { 'key-del': 1 },
           gatewaySettings: null,
@@ -147,7 +147,7 @@ describe('WorkspaceSyncer', () => {
     });
 
     now = 500;
-    client.fetchReleases.mockResolvedValueOnce({});
+    client.fetchDeployments.mockResolvedValueOnce({});
     await syncer.ensureFresh('ws-del', ctx);
     expect(syncer.getSnapshot('ws-del')).toBeNull();
     expect(syncer.getKeyInfo('hash-del')).toBeUndefined();

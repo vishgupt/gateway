@@ -1,7 +1,7 @@
 import {
   artifactRedisKey,
   manifestRedisKey,
-  releaseRedisKey,
+  deploymentRedisKey,
   artifactRefId,
 } from '../src/artifacts';
 
@@ -12,7 +12,7 @@ describe('artifact keys', () => {
     expect(artifactRedisKey('gs', 'ws1', 5)).toBe('artifact:gs:ws1@5');
     expect(artifactRedisKey('price', 'ws1', 2)).toBe('artifact:price:ws1@2');
     expect(manifestRedisKey('ws1', 5)).toBe('manifest:ws1:5');
-    expect(releaseRedisKey('ws1')).toBe('release:ws1');
+    expect(deploymentRedisKey('ws1')).toBe('deployment:ws1');
     expect(artifactRefId({ type: 'rcfg', id: 'c1', version: 3 })).toBe(
       'rcfg:c1:3'
     );

@@ -4,8 +4,8 @@ export function artifactKey(type: ArtifactType, id: string, version: number) {
   return `artifact:${type}:${id}@${version}`;
 }
 
-export function manifestKey(workspaceId: string, release: number) {
-  return `manifest:${workspaceId}:${release}`;
+export function manifestKey(workspaceId: string, version: number) {
+  return `manifest:${workspaceId}:${version}`;
 }
 
 export function artifactRefId(ref: {
