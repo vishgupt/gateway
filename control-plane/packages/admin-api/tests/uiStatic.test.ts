@@ -33,7 +33,7 @@ describe('ui static serving', () => {
     expect(root.status).toBe(200);
     expect(await root.text()).toContain('console');
 
-    const spa = await app.request('/configs');
+    const spa = await app.request('/routing-configs');
     expect(spa.status).toBe(200);
     expect(await spa.text()).toContain('console');
 

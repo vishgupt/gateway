@@ -1,5 +1,5 @@
 import {
-  compileConfigArtifact,
+  compileRoutingConfigArtifact,
   compileKeyArtifact,
   compileEnforcementsArtifact,
   compilePriceArtifact,
@@ -8,9 +8,9 @@ import {
 
 describe('compilers', () => {
   it('compiles a config resolving provider slugs and camelCasing', async () => {
-    const artifact = await compileConfigArtifact({
+    const artifact = await compileRoutingConfigArtifact({
       workspaceId: 'ws-1',
-      configId: 'cfg-1',
+      routingConfigId: 'rcfg-1',
       artifactVersion: 4,
       config: {
         strategy: { mode: 'fallback' },
@@ -48,12 +48,12 @@ describe('compilers', () => {
       artifactVersion: 2,
       status: 'active',
       scopes: ['read'],
-      defaultConfigId: 'cfg-1',
+      defaultRoutingConfigId: 'cfg-1',
     });
     expect(key).toMatchObject({
       keyId: 'k1',
       artifactVersion: 2,
-      defaultConfigId: 'cfg-1',
+      defaultRoutingConfigId: 'cfg-1',
       policies: { rules: [] },
     });
     const enf = compileEnforcementsArtifact({

@@ -16,7 +16,7 @@ export function OverviewPage() {
   const { data, error, loading } = useLoad(() =>
     Promise.all([
       api.providers.list(),
-      api.configs.list(),
+      api.routingConfigs.list(),
       api.apiKeys.list(),
       api.policies.list(),
       api.modelPrices.list(),
@@ -32,9 +32,9 @@ export function OverviewPage() {
           icon: Plug,
         },
         {
-          label: 'Configs',
+          label: 'Routing Configs',
           value: data[1].length,
-          to: '/configs',
+          to: '/routing-configs',
           icon: FileJson2,
         },
         {

@@ -5,7 +5,7 @@ import { createTestDb, truncateAll } from './helpers/db';
 
 const DB_URL = process.env.TEST_DATABASE_URL;
 
-describe('configs versioning', () => {
+describe('routing configs versioning', () => {
   let pool: Pool;
   let app: ReturnType<typeof createAdminApp>;
   let token: string;
@@ -43,7 +43,7 @@ describe('configs versioning', () => {
 
   it('creates v1 then increments version on config update', async () => {
     if (!DB_URL) return;
-    const create = await app.request('/v1/admin/configs', {
+    const create = await app.request('/v1/admin/routing-configs', {
       method: 'POST',
       headers: headers(),
       body: JSON.stringify({
@@ -55,19 +55,22 @@ describe('configs versioning', () => {
     const created = ((await create.json()) as any).data;
     expect(created.current_version_no).toBe(1);
 
-    const update = await app.request(`/v1/admin/configs/${created.id}`, {
-      method: 'PATCH',
-      headers: headers(),
-      body: JSON.stringify({
-        config: { provider: '@openai-prod', cache: { mode: 'simple' } },
-      }),
-    });
+    const update = await app.request(
+      `/v1/admin/routing-configs/${created.id}`,
+      {
+        method: 'PATCH',
+        headers: headers(),
+        body: JSON.stringify({
+          config: { provider: '@openai-prod', cache: { mode: 'simple' } },
+        }),
+      }
+    );
     expect(update.status).toBe(200);
     const updated = ((await update.json()) as any).data;
     expect(updated.current_version_no).toBe(2);
 
     const versions = await app.request(
-      `/v1/admin/configs/${created.id}/versions`,
+      `/v1/admin/routing-configs/${created.id}/versions`,
       { headers: headers() }
     );
     const versionsBody = ((await versions.json()) as any).data;

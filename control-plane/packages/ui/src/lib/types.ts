@@ -14,7 +14,7 @@ export interface Provider {
   status: string;
 }
 
-export interface ConfigRecord {
+export interface RoutingConfigRecord {
   id: string;
   workspace_id: string;
   slug: string;
@@ -25,9 +25,9 @@ export interface ConfigRecord {
   is_default: boolean;
 }
 
-export interface ConfigVersion {
+export interface RoutingConfigVersion {
   id: string;
-  config_id: string;
+  routing_config_id: string;
   version_no: number;
   config: Record<string, any>;
   published_at: string;
@@ -39,7 +39,7 @@ export interface ApiKeyRecord {
   name: string;
   key_prefix: string;
   scopes: string[];
-  default_config_id: string | null;
+  default_routing_config_id: string | null;
   status: string;
   expires_at: string | null;
   key?: string;
@@ -78,7 +78,7 @@ export interface Enforcements {
 export interface ReleaseSummary {
   release: number;
   createdAt: string;
-  configCount: number;
+  routingConfigCount: number;
   keyCount: number;
   hasEnforcements: boolean;
   hasPrices: boolean;

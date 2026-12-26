@@ -7,7 +7,7 @@ import { Button, ErrorBanner, Field, Input } from '../components/ui';
 const highlights = [
   {
     icon: Layers,
-    title: 'Versioned config sync',
+    title: 'Versioned routing sync',
     description: 'Release, roll back, and roll out routing changes safely.',
   },
   {

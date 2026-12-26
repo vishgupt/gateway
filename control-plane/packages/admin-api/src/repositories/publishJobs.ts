@@ -1,7 +1,7 @@
 export interface PublishJobInput {
   workspaceId: string;
   entityType:
-    | 'config'
+    | 'routing_config'
     | 'provider'
     | 'apikey'
     | 'enforcement'

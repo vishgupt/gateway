@@ -38,7 +38,7 @@ describe('releases route', () => {
         {
           workspaceId: wsId,
           release: 1,
-          configs: { a: 1 },
+          routingConfigs: { a: 1 },
           keys: {},
           enforcements: null,
           prices: null,
@@ -46,7 +46,7 @@ describe('releases route', () => {
         {
           workspaceId: wsId,
           release: 2,
-          configs: { a: 2, b: 2 },
+          routingConfigs: { a: 2, b: 2 },
           keys: { k: 2 },
           enforcements: 2,
           prices: 2,
@@ -69,13 +69,13 @@ describe('releases route', () => {
     const data = ((await res.json()) as any).data;
     expect(data.map((d: any) => d.release)).toEqual([2, 1]);
     expect(data[0]).toMatchObject({
-      configCount: 2,
+      routingConfigCount: 2,
       keyCount: 1,
       hasEnforcements: true,
       hasPrices: true,
     });
     expect(data[1]).toMatchObject({
-      configCount: 1,
+      routingConfigCount: 1,
       keyCount: 0,
       hasEnforcements: false,
       hasPrices: false,

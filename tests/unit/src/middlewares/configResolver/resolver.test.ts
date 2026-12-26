@@ -61,7 +61,7 @@ describe('configResolver (version-based)', () => {
         manifest: {
           workspaceId: 'ws-1',
           release: 1,
-          configs: { 'cfg-1': 1 },
+          routingConfigs: { 'cfg-1': 1 },
           keys: { 'key-1': 1 },
           enforcements: null,
           prices: 1,
@@ -70,7 +70,7 @@ describe('configResolver (version-based)', () => {
           key: {
             keyId: 'key-1',
             status: 'active',
-            defaultConfigId: 'cfg-1',
+            defaultRoutingConfigId: 'cfg-1',
             policies: {
               rules: [
                 {
@@ -84,8 +84,8 @@ describe('configResolver (version-based)', () => {
               ],
             },
           },
-          config: {
-            configId: 'cfg-1',
+          routingConfig: {
+            routingConfigId: 'cfg-1',
             config: { provider: 'openai', apiKey: 'sk' },
           },
           prices: {
@@ -125,13 +125,16 @@ describe('configResolver (version-based)', () => {
         manifest: {
           workspaceId: 'ws-3',
           release: 1,
-          configs: { 'cfg-3': 1 },
+          routingConfigs: { 'cfg-3': 1 },
           keys: {},
           enforcements: 1,
           prices: null,
         },
         artifacts: {
-          config: { configId: 'cfg-3', config: { provider: 'openai' } },
+          routingConfig: {
+            routingConfigId: 'cfg-3',
+            config: { provider: 'openai' },
+          },
           enforcements: {
             enforcements: {
               gateway_lockout: true,
@@ -179,13 +182,20 @@ describe('configResolver (version-based)', () => {
         manifest: {
           workspaceId: 'ws-2',
           release: 1,
-          configs: { 'cfg-2': 1 },
+          routingConfigs: { 'cfg-2': 1 },
           keys: { 'key-2': 1 },
           enforcements: null,
         },
         artifacts: {
-          key: { keyId: 'key-2', status: 'active', defaultConfigId: 'cfg-2' },
-          config: { configId: 'cfg-2', config: { provider: 'openai' } },
+          key: {
+            keyId: 'key-2',
+            status: 'active',
+            defaultRoutingConfigId: 'cfg-2',
+          },
+          routingConfig: {
+            routingConfigId: 'cfg-2',
+            config: { provider: 'openai' },
+          },
         },
       },
     });
@@ -200,7 +210,7 @@ describe('configResolver (version-based)', () => {
     mockedClient.fetchManifest.mockResolvedValueOnce({
       workspaceId: 'ws-2',
       release: 2,
-      configs: { 'cfg-2': 1 },
+      routingConfigs: { 'cfg-2': 1 },
       keys: { 'key-2': 2 },
       enforcements: null,
     });
@@ -208,7 +218,7 @@ describe('configResolver (version-based)', () => {
       'key:key-2:2': {
         keyId: 'key-2',
         status: 'revoked',
-        defaultConfigId: 'cfg-2',
+        defaultRoutingConfigId: 'cfg-2',
       },
     });
     const second = await app.request('/v1/test', {

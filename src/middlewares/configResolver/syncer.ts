@@ -12,7 +12,7 @@ export interface Snapshot {
   manifest: {
     workspaceId: string;
     release: number;
-    configs: Record<string, number>;
+    routingConfigs: Record<string, number>;
     keys: Record<string, number>;
     enforcements: number | null;
     prices?: number | null;
@@ -65,13 +65,13 @@ export class WorkspaceSyncer {
         );
       }
     }
-    if (data.artifacts.config) {
-      const cfgId = data.artifacts.config.configId;
-      const ver = data.manifest.configs[cfgId];
+    if (data.artifacts.routingConfig) {
+      const routingConfigId = data.artifacts.routingConfig.routingConfigId;
+      const ver = data.manifest.routingConfigs[routingConfigId];
       if (ver !== undefined) {
         await this.opts.store.set(
-          artifactKey('cfg', cfgId, ver),
-          data.artifacts.config
+          artifactKey('rcfg', routingConfigId, ver),
+          data.artifacts.routingConfig
         );
       }
     }
@@ -106,8 +106,8 @@ export class WorkspaceSyncer {
 
   private collectRefs(manifest: Snapshot['manifest']): ArtifactRef[] {
     const refs: ArtifactRef[] = [];
-    for (const [id, version] of Object.entries(manifest.configs)) {
-      refs.push({ type: 'cfg', id, version });
+    for (const [id, version] of Object.entries(manifest.routingConfigs)) {
+      refs.push({ type: 'rcfg', id, version });
     }
     for (const [id, version] of Object.entries(manifest.keys)) {
       refs.push({ type: 'key', id, version });

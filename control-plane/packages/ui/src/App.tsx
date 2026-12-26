@@ -4,7 +4,7 @@ import { Layout } from './components/Layout';
 import { LoginPage } from './pages/LoginPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { ProvidersPage } from './pages/ProvidersPage';
-import { ConfigsPage } from './pages/ConfigsPage';
+import { RoutingConfigsPage } from './pages/RoutingConfigsPage';
 import { ApiKeysPage } from './pages/ApiKeysPage';
 import { PoliciesPage } from './pages/PoliciesPage';
 import { ModelPricesPage } from './pages/ModelPricesPage';
@@ -31,7 +31,7 @@ export function AppRoutes() {
         <Route path="/organizations" element={<OrganizationsPage />} />
         <Route path="/workspaces" element={<WorkspacesPage />} />
         <Route path="/providers" element={<ProvidersPage />} />
-        <Route path="/configs" element={<ConfigsPage />} />
+        <Route path="/routing-configs" element={<RoutingConfigsPage />} />
         <Route path="/api-keys" element={<ApiKeysPage />} />
         <Route path="/policies" element={<PoliciesPage />} />
         <Route path="/model-prices" element={<ModelPricesPage />} />

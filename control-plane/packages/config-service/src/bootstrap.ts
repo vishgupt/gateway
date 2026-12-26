@@ -12,7 +12,7 @@ export interface BootstrapDeps {
 
 export interface BootstrapInput {
   apiKey?: string;
-  configId?: string;
+  routingConfigId?: string;
 }
 
 function hashKey(key: string): string {
@@ -32,7 +32,7 @@ export async function resolveBootstrap(
         keyId?: string;
         artifacts: {
           key?: any;
-          config?: any;
+          routingConfig?: any;
           enforcements?: any;
           prices?: any;
         };
@@ -45,7 +45,7 @@ export async function resolveBootstrap(
 
   if (input.apiKey) {
     const res = await deps.query(
-      'SELECT id, workspace_id, default_config_id, status FROM api_keys WHERE key_hash = $1',
+      'SELECT id, workspace_id, default_routing_config_id, status FROM api_keys WHERE key_hash = $1',
       [hashKey(input.apiKey)]
     );
     keyRow = res.rows[0] ?? null;
@@ -55,16 +55,16 @@ export async function resolveBootstrap(
     workspaceId = keyRow.workspace_id;
   }
 
-  if (input.configId) {
+  if (input.routingConfigId) {
     const res = await deps.query(
-      'SELECT id, workspace_id, deleted_at FROM configs WHERE id = $1',
-      [input.configId]
+      'SELECT id, workspace_id, deleted_at FROM routing_configs WHERE id = $1',
+      [input.routingConfigId]
     );
     const cfg = res.rows[0];
     if (!cfg || cfg.deleted_at)
-      return { status: 404, error: 'config_not_found' };
+      return { status: 404, error: 'routing_config_not_found' };
     if (workspaceId && cfg.workspace_id !== workspaceId) {
-      return { status: 404, error: 'config_not_found' };
+      return { status: 404, error: 'routing_config_not_found' };
     }
     workspaceId = workspaceId ?? cfg.workspace_id;
   }
@@ -88,7 +88,7 @@ export async function resolveBootstrap(
 
   const artifacts: {
     key?: any;
-    config?: any;
+    routingConfig?: any;
     enforcements?: any;
     prices?: any;
   } = {};
@@ -109,19 +109,22 @@ export async function resolveBootstrap(
     }
   }
 
-  const configId = input.configId ?? keyRow?.default_config_id ?? null;
-  if (configId) {
-    const cv = manifest.configs[configId];
-    if (cv === undefined) return { status: 404, error: 'config_not_found' };
-    artifacts.config = await getArtifactWithFallback(
+  const routingConfigId =
+    input.routingConfigId ?? keyRow?.default_routing_config_id ?? null;
+  if (routingConfigId) {
+    const cv = manifest.routingConfigs[routingConfigId];
+    if (cv === undefined)
+      return { status: 404, error: 'routing_config_not_found' };
+    artifacts.routingConfig = await getArtifactWithFallback(
       deps.store,
       deps.query,
       workspaceId,
-      'cfg',
-      configId,
+      'rcfg',
+      routingConfigId,
       cv
     );
-    if (!artifacts.config) return { status: 404, error: 'artifact_not_found' };
+    if (!artifacts.routingConfig)
+      return { status: 404, error: 'artifact_not_found' };
   }
 
   if (manifest.enforcements !== null && manifest.enforcements !== undefined) {

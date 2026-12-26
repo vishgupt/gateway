@@ -1,4 +1,4 @@
-export type ArtifactType = 'cfg' | 'key' | 'enf' | 'price';
+export type ArtifactType = 'rcfg' | 'key' | 'enf' | 'price';
 
 export interface ArtifactRef {
   type: ArtifactType;
@@ -19,10 +19,10 @@ export interface CompiledPolicies {
   rules: CompiledPolicyRule[];
 }
 
-export interface ConfigArtifact {
+export interface RoutingConfigArtifact {
   schemaVersion: 1;
   workspaceId: string;
-  configId: string;
+  routingConfigId: string;
   artifactVersion: number;
   config: Record<string, any>;
 }
@@ -34,7 +34,7 @@ export interface KeyArtifact {
   artifactVersion: number;
   status: 'active' | 'revoked';
   scopes: string[];
-  defaultConfigId: string | null;
+  defaultRoutingConfigId: string | null;
   expiresAt: string | null;
   policies: CompiledPolicies;
 }
@@ -62,7 +62,7 @@ export interface PriceArtifact {
 export interface WorkspaceManifest {
   workspaceId: string;
   release: number;
-  configs: Record<string, number>;
+  routingConfigs: Record<string, number>;
   keys: Record<string, number>;
   enforcements: number | null;
   prices: number | null;

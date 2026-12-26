@@ -1,8 +1,8 @@
 import type {
   ApiKeyRecord,
   Claims,
-  ConfigRecord,
-  ConfigVersion,
+  RoutingConfigRecord,
+  RoutingConfigVersion,
   Enforcements,
   MeResponse,
   ModelPrice,
@@ -124,18 +124,29 @@ export const api = {
       request<{ deleted: boolean }>('DELETE', `/v1/admin/providers/${id}`),
   },
 
-  configs: {
-    list: () => request<ConfigRecord[]>('GET', '/v1/admin/configs'),
+  routingConfigs: {
+    list: () =>
+      request<RoutingConfigRecord[]>('GET', '/v1/admin/routing-configs'),
     get: (id: string) =>
-      request<ConfigRecord>('GET', `/v1/admin/configs/${id}`),
+      request<RoutingConfigRecord>('GET', `/v1/admin/routing-configs/${id}`),
     create: (input: any) =>
-      request<ConfigRecord>('POST', '/v1/admin/configs', input),
+      request<RoutingConfigRecord>('POST', '/v1/admin/routing-configs', input),
     update: (id: string, input: any) =>
-      request<ConfigRecord>('PATCH', `/v1/admin/configs/${id}`, input),
+      request<RoutingConfigRecord>(
+        'PATCH',
+        `/v1/admin/routing-configs/${id}`,
+        input
+      ),
     remove: (id: string) =>
-      request<{ deleted: boolean }>('DELETE', `/v1/admin/configs/${id}`),
+      request<{ deleted: boolean }>(
+        'DELETE',
+        `/v1/admin/routing-configs/${id}`
+      ),
     versions: (id: string) =>
-      request<ConfigVersion[]>('GET', `/v1/admin/configs/${id}/versions`),
+      request<RoutingConfigVersion[]>(
+        'GET',
+        `/v1/admin/routing-configs/${id}/versions`
+      ),
   },
 
   apiKeys: {

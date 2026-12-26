@@ -29,7 +29,7 @@ export function createConfigServiceApp(deps: ConfigServiceDeps): Hono {
         query: (sql, params) => deps.pool.query(sql, params),
         store: deps.store,
       },
-      { apiKey: body.apiKey, configId: body.configId }
+      { apiKey: body.apiKey, routingConfigId: body.routingConfigId }
     );
     if (result.status !== 200)
       return c.json({ error: result.error }, result.status);

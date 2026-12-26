@@ -6,7 +6,7 @@ import {
 import { createOrganizationRepo } from '../src/repositories/organizations';
 import { createWorkspaceRepo } from '../src/repositories/workspaces';
 import { createProviderRepo } from '../src/repositories/providers';
-import { createConfigRepo } from '../src/repositories/configs';
+import { createRoutingConfigRepo } from '../src/repositories/routingConfigs';
 import { createApiKeyRepo } from '../src/repositories/apiKeys';
 import { publishPendingOnce } from '../src/publisher';
 import { createTestDb, truncateAll } from './helpers/db';
@@ -63,25 +63,28 @@ describe('tenant repositories', () => {
     );
 
     const providers = createProviderRepo(pool);
-    const configs = createConfigRepo(pool);
+    const routingConfigs = createRoutingConfigRepo(pool);
     const apiKeys = createApiKeyRepo(pool);
     await providers.create(ws.id, {
       slug: '@openai-prod',
       provider_type: 'openai',
       credentials: { api_key: 'sk-1' },
     });
-    const cfg = await configs.create(ws.id, {
+    const cfg = await routingConfigs.create(ws.id, {
       slug: 'pc-main',
       config: { provider: '@openai-prod' },
     });
-    await apiKeys.create(ws.id, { name: 'default', default_config_id: cfg.id });
+    await apiKeys.create(ws.id, {
+      name: 'default',
+      default_routing_config_id: cfg.id,
+    });
     await publishPendingOnce({ pool, store });
     expect(await store.getManifest(ws.id, 1)).not.toBeNull();
 
     expect(await workspaces.remove(ws.id, store)).toBe(true);
     expect(await store.getManifest(ws.id, 1)).toBeNull();
     expect(await store.getRelease(ws.id)).toBeNull();
-    expect(await store.getArtifact('cfg', cfg.id, 1)).toBeNull();
+    expect(await store.getArtifact('rcfg', cfg.id, 1)).toBeNull();
     expect(await workspaces.get(ws.id)).toBeNull();
 
     expect(await orgs.remove(org.id, store)).toBe(true);

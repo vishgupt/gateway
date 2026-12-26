@@ -14,7 +14,8 @@ export function releaseRoutes(pool: {
       data: res.rows.map((row: any) => ({
         release: Number(row.release),
         createdAt: row.created_at,
-        configCount: Object.keys(row.manifest?.configs ?? {}).length,
+        routingConfigCount: Object.keys(row.manifest?.routingConfigs ?? {})
+          .length,
         keyCount: Object.keys(row.manifest?.keys ?? {}).length,
         hasEnforcements:
           row.manifest?.enforcements !== null &&

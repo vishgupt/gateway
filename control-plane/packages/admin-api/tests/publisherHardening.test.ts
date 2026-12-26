@@ -5,7 +5,7 @@ import {
 } from '@gateway/control-schema';
 import { publishPendingOnce, publishRollback } from '../src/publisher';
 import { createProviderRepo } from '../src/repositories/providers';
-import { createConfigRepo } from '../src/repositories/configs';
+import { createRoutingConfigRepo } from '../src/repositories/routingConfigs';
 import { createApiKeyRepo } from '../src/repositories/apiKeys';
 import { createTestDb, truncateAll } from './helpers/db';
 
@@ -48,22 +48,22 @@ describe('publisher hardening', () => {
 
   async function seedProviderConfigKey() {
     const providers = createProviderRepo(pool);
-    const configs = createConfigRepo(pool);
+    const routingConfigs = createRoutingConfigRepo(pool);
     const apiKeys = createApiKeyRepo(pool);
     const provider = await providers.create(wsId, {
       slug: '@openai-prod',
       provider_type: 'openai',
       credentials: { api_key: 'sk-1' },
     });
-    const config = await configs.create(wsId, {
+    const config = await routingConfigs.create(wsId, {
       slug: 'pc-main',
       config: { provider: '@openai-prod' },
     });
     const key = await apiKeys.create(wsId, {
       name: 'default',
-      default_config_id: config.id,
+      default_routing_config_id: config.id,
     });
-    return { providers, configs, apiKeys, provider, config, key };
+    return { providers, routingConfigs, apiKeys, provider, config, key };
   }
 
   it('prunes releases beyond RELEASE_RETENTION and keeps retained artifacts', async () => {
@@ -98,10 +98,10 @@ describe('publisher hardening', () => {
     expect(await store.getManifest(wsId, 3)).not.toBeNull();
     expect(await store.getManifest(wsId, 4)).not.toBeNull();
 
-    expect(await store.getArtifact('cfg', config.id, 1)).toBeNull();
-    expect(await store.getArtifact('cfg', config.id, 2)).toBeNull();
-    expect(await store.getArtifact('cfg', config.id, 3)).not.toBeNull();
-    const cfg4 = await store.getArtifact('cfg', config.id, 4);
+    expect(await store.getArtifact('rcfg', config.id, 1)).toBeNull();
+    expect(await store.getArtifact('rcfg', config.id, 2)).toBeNull();
+    expect(await store.getArtifact('rcfg', config.id, 3)).not.toBeNull();
+    const cfg4 = await store.getArtifact('rcfg', config.id, 4);
     expect(cfg4.config.apiKey).toBe('sk-4');
 
     // The key artifact is referenced by retained manifests, so it survives.
@@ -122,7 +122,7 @@ describe('publisher hardening', () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.release).toBe(3);
-      expect(result.manifest.configs[config.id]).toBe(1);
+      expect(result.manifest.routingConfigs[config.id]).toBe(1);
     }
     const ws = await pool.query(
       'SELECT release FROM workspaces WHERE id = $1',
@@ -130,7 +130,7 @@ describe('publisher hardening', () => {
     );
     expect(Number(ws.rows[0].release)).toBe(3);
     expect(await store.getManifest(wsId, 3)).not.toBeNull();
-    const cfg1 = await store.getArtifact('cfg', config.id, 1);
+    const cfg1 = await store.getArtifact('rcfg', config.id, 1);
     expect(cfg1.config.apiKey).toBe('sk-1');
 
     const missing = await publishRollback({ pool, store }, wsId, 99);

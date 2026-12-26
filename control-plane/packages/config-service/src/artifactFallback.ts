@@ -3,7 +3,7 @@ import {
   ArtifactType,
   CompiledPolicyRule,
   WorkspaceManifest,
-  compileConfigArtifact,
+  compileRoutingConfigArtifact,
   compileEnforcementsArtifact,
   compileKeyArtifact,
   compilePriceArtifact,
@@ -69,11 +69,11 @@ export async function rebuildArtifact(
   id: string,
   version: number
 ): Promise<any | null> {
-  if (type === 'cfg') {
+  if (type === 'rcfg') {
     const cfgRes = await query(
       `SELECT c.id, cv.config
-       FROM configs c
-       JOIN config_versions cv ON cv.id = c.current_version_id
+       FROM routing_configs c
+       JOIN routing_config_versions cv ON cv.id = c.current_version_id
        WHERE c.workspace_id = $1 AND c.id = $2 AND c.deleted_at IS NULL`,
       [workspaceId, id]
     );
@@ -91,14 +91,14 @@ export async function rebuildArtifact(
         credentials: decryptJson<Record<string, any>>(p.credentials_ciphertext),
       };
     };
-    const artifact = await compileConfigArtifact({
+    const artifact = await compileRoutingConfigArtifact({
       workspaceId,
-      configId: id,
+      routingConfigId: id,
       artifactVersion: version,
       config: row.config,
       providerLookup,
     });
-    await store.putArtifact('cfg', id, version, artifact);
+    await store.putArtifact('rcfg', id, version, artifact);
     return artifact;
   }
 
@@ -119,7 +119,7 @@ export async function rebuildArtifact(
       artifactVersion: version,
       status: keyRow.status === 'active' ? 'active' : 'revoked',
       scopes: keyRow.scopes ?? [],
-      defaultConfigId: keyRow.default_config_id,
+      defaultRoutingConfigId: keyRow.default_routing_config_id,
       expiresAt: keyRow.expires_at
         ? new Date(keyRow.expires_at).toISOString()
         : null,

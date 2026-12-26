@@ -30,12 +30,15 @@ describe('WorkspaceSyncer', () => {
       manifest: {
         workspaceId: 'ws-1',
         release: 1,
-        configs: { 'cfg-1': 1 },
+        routingConfigs: { 'cfg-1': 1 },
         keys: {},
         enforcements: null,
       },
       artifacts: {
-        config: { configId: 'cfg-1', config: { provider: 'openai' } },
+        routingConfig: {
+          routingConfigId: 'cfg-1',
+          config: { provider: 'openai' },
+        },
       },
     });
 
@@ -56,14 +59,14 @@ describe('WorkspaceSyncer', () => {
     client.fetchManifest.mockResolvedValueOnce({
       workspaceId: 'ws-1',
       release: 2,
-      configs: { 'cfg-1': 2 },
+      routingConfigs: { 'cfg-1': 2 },
       keys: {},
       enforcements: null,
       prices: 2,
     });
     client.fetchArtifactsBatch.mockResolvedValueOnce({
-      'cfg:cfg-1:2': {
-        configId: 'cfg-1',
+      'rcfg:cfg-1:2': {
+        routingConfigId: 'cfg-1',
         config: { provider: 'openai', apiKey: 'new' },
       },
       'price:ws-1:2': {
@@ -79,7 +82,7 @@ describe('WorkspaceSyncer', () => {
     });
     await syncer.ensureFresh('ws-1', ctx);
     expect(client.fetchArtifactsBatch).toHaveBeenCalledWith(ctx, 'ws-1', [
-      { type: 'cfg', id: 'cfg-1', version: 2 },
+      { type: 'rcfg', id: 'cfg-1', version: 2 },
       { type: 'price', id: 'ws-1', version: 2 },
     ]);
     const snap = syncer.getSnapshot('ws-1');
@@ -101,7 +104,7 @@ describe('WorkspaceSyncer', () => {
       manifest: {
         workspaceId: 'ws-1',
         release: 1,
-        configs: {},
+        routingConfigs: {},
         keys: {},
         enforcements: null,
       },
@@ -130,7 +133,7 @@ describe('WorkspaceSyncer', () => {
         manifest: {
           workspaceId: 'ws-del',
           release: 1,
-          configs: {},
+          routingConfigs: {},
           keys: { 'key-del': 1 },
           enforcements: null,
         },

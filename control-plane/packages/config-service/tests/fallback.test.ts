@@ -18,7 +18,7 @@ describe('config service postgres fallback', () => {
     const manifest = {
       workspaceId: 'ws-1',
       release: 2,
-      configs: { 'cfg-1': 2 },
+      routingConfigs: { 'cfg-1': 2 },
       keys: { 'key-1': 2 },
       enforcements: 2,
       prices: 2,
@@ -26,7 +26,7 @@ describe('config service postgres fallback', () => {
     const keyRow = {
       id: 'key-1',
       workspace_id: 'ws-1',
-      default_config_id: 'cfg-1',
+      default_routing_config_id: 'cfg-1',
       status: 'active',
       scopes: [],
       expires_at: null,
@@ -37,7 +37,7 @@ describe('config service postgres fallback', () => {
       if (sql.includes('FROM release_manifests')) {
         return { rows: [{ manifest }] };
       }
-      if (sql.includes('FROM configs')) {
+      if (sql.includes('FROM routing_configs')) {
         return {
           rows: [
             {
@@ -96,7 +96,7 @@ describe('config service postgres fallback', () => {
     expect(out.status).toBe(200);
     if (out.status === 200) {
       expect(out.data.artifacts.key.policies.rules.length).toBe(2);
-      expect(out.data.artifacts.config.config.apiKey).toBe('sk');
+      expect(out.data.artifacts.routingConfig.config.apiKey).toBe('sk');
       expect(out.data.artifacts.enforcements.enforcements.debug_log).toBe(true);
       expect(out.data.artifacts.prices.prices[0].inputCostPerMillion).toBe(2.5);
     }
@@ -108,7 +108,7 @@ describe('config service postgres fallback', () => {
     const manifest = {
       workspaceId: 'ws-9',
       release: 1,
-      configs: {},
+      routingConfigs: {},
       keys: {},
       enforcements: null,
       prices: null,
@@ -128,7 +128,7 @@ describe('config service postgres fallback', () => {
       store,
       async () => ({ rows: [] }),
       'ws-missing',
-      'cfg',
+      'rcfg',
       'cfg-x',
       1
     );

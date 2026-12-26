@@ -34,7 +34,7 @@ const navSections = [
     label: 'Gateway',
     items: [
       { to: '/providers', label: 'Providers', icon: Plug },
-      { to: '/configs', label: 'Configs', icon: FileJson2 },
+      { to: '/routing-configs', label: 'Routing Configs', icon: FileJson2 },
       { to: '/api-keys', label: 'API Keys', icon: KeyRound },
     ],
   },

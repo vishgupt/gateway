@@ -86,7 +86,7 @@ export function RollbackPage() {
                 <Td>
                   <div className="flex flex-wrap gap-1.5 text-[11px]">
                     <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-700">
-                      {r.configCount} configs
+                      {r.routingConfigCount} routing configs
                     </span>
                     <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-700">
                       {r.keyCount} keys

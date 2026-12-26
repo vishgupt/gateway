@@ -1,4 +1,4 @@
-export type ArtifactType = 'cfg' | 'key' | 'enf' | 'price';
+export type ArtifactType = 'rcfg' | 'key' | 'enf' | 'price';
 
 export function artifactKey(type: ArtifactType, id: string, version: number) {
   return `artifact:${type}:${id}@${version}`;

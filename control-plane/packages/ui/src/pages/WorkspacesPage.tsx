@@ -111,7 +111,7 @@ export function WorkspacesPage() {
     <div>
       <PageHeader
         title="Workspaces"
-        description="Isolated environments for configs, keys, and policies."
+        description="Isolated environments for routing configs, keys, and policies."
         icon={<FolderKanban size={18} />}
         action={
           <Button onClick={() => openModal(null)}>

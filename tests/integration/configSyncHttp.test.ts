@@ -7,7 +7,7 @@ import {
 import { createConfigResolver } from '../../src/middlewares/configResolver';
 import { createConfigServiceApp } from '../../control-plane/packages/config-service/src/app';
 import { createProviderRepo } from '../../control-plane/packages/admin-api/src/repositories/providers';
-import { createConfigRepo } from '../../control-plane/packages/admin-api/src/repositories/configs';
+import { createRoutingConfigRepo } from '../../control-plane/packages/admin-api/src/repositories/routingConfigs';
 import { createApiKeyRepo } from '../../control-plane/packages/admin-api/src/repositories/apiKeys';
 import { publishPendingOnce } from '../../control-plane/packages/admin-api/src/publisher';
 import {
@@ -50,7 +50,7 @@ describe('config sync over HTTP', () => {
     if (!DB_URL) return;
     const store = createArtifactStore(createMemoryKeyValue());
     const providers = createProviderRepo(pool);
-    const configs = createConfigRepo(pool);
+    const routingConfigs = createRoutingConfigRepo(pool);
     const apiKeys = createApiKeyRepo(pool);
 
     const provider = await providers.create(wsId, {
@@ -58,13 +58,13 @@ describe('config sync over HTTP', () => {
       provider_type: 'openai',
       credentials: { api_key: 'sk-1' },
     });
-    const config = await configs.create(wsId, {
+    const config = await routingConfigs.create(wsId, {
       slug: 'pc-main',
       config: { provider: '@openai-prod' },
     });
     const { plaintextKey } = await apiKeys.create(wsId, {
       name: 'default',
-      default_config_id: config.id,
+      default_routing_config_id: config.id,
     });
     await publishPendingOnce({ pool, store });
 

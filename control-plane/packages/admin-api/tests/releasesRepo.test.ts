@@ -37,12 +37,12 @@ describe('release + publish job repositories', () => {
 
     await enqueuePublishJob(pool, {
       workspaceId: wsId,
-      entityType: 'config',
+      entityType: 'routing_config',
       entityId: 'cfg-1',
     });
     const jobs = await pool.query('SELECT * FROM publish_jobs');
     expect(jobs.rows.length).toBe(1);
-    expect(jobs.rows[0].entity_type).toBe('config');
+    expect(jobs.rows[0].entity_type).toBe('routing_config');
   });
 
   it('setEnforcements updates workspace and enqueues a job', async () => {

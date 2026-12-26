@@ -13,7 +13,7 @@ describe('resolveBootstrap', () => {
     await store.putManifest('ws-1', 2, {
       workspaceId: 'ws-1',
       release: 2,
-      configs: { 'cfg-1': 2 },
+      routingConfigs: { 'cfg-1': 2 },
       keys: { 'key-1': 2 },
       enforcements: null,
       prices: null,
@@ -21,10 +21,10 @@ describe('resolveBootstrap', () => {
     await store.putArtifact('key', 'key-1', 2, {
       keyId: 'key-1',
       status: 'active',
-      defaultConfigId: 'cfg-1',
+      defaultRoutingConfigId: 'cfg-1',
     });
-    await store.putArtifact('cfg', 'cfg-1', 2, {
-      configId: 'cfg-1',
+    await store.putArtifact('rcfg', 'cfg-1', 2, {
+      routingConfigId: 'cfg-1',
       config: { provider: 'openai', apiKey: 'sk-1' },
     });
 
@@ -36,7 +36,7 @@ describe('resolveBootstrap', () => {
             {
               id: 'key-1',
               workspace_id: 'ws-1',
-              default_config_id: 'cfg-1',
+              default_routing_config_id: 'cfg-1',
               status: 'active',
             },
           ],
@@ -53,7 +53,7 @@ describe('resolveBootstrap', () => {
     if (out.status === 200) {
       expect(out.data.workspaceId).toBe('ws-1');
       expect(out.data.release).toBe(2);
-      expect(out.data.artifacts.config.config.apiKey).toBe('sk-1');
+      expect(out.data.artifacts.routingConfig.config.apiKey).toBe('sk-1');
       expect(out.data.artifacts.key.status).toBe('active');
     }
   });
@@ -72,13 +72,13 @@ describe('resolveBootstrap', () => {
     await store.putManifest('ws-1', 3, {
       workspaceId: 'ws-1',
       release: 3,
-      configs: { 'cfg-1': 3 },
+      routingConfigs: { 'cfg-1': 3 },
       keys: {},
       enforcements: null,
       prices: 3,
     });
-    await store.putArtifact('cfg', 'cfg-1', 3, {
-      configId: 'cfg-1',
+    await store.putArtifact('rcfg', 'cfg-1', 3, {
+      routingConfigId: 'cfg-1',
       config: {},
     });
     await store.putArtifact('price', 'ws-1', 3, {
@@ -95,7 +95,7 @@ describe('resolveBootstrap', () => {
       ],
     });
     const query = async (sql: string) => {
-      if (sql.includes('FROM configs')) {
+      if (sql.includes('FROM routing_configs')) {
         return {
           rows: [{ id: 'cfg-1', workspace_id: 'ws-1', deleted_at: null }],
         };
@@ -105,7 +105,10 @@ describe('resolveBootstrap', () => {
       }
       return { rows: [] };
     };
-    const out = await resolveBootstrap({ query, store }, { configId: 'cfg-1' });
+    const out = await resolveBootstrap(
+      { query, store },
+      { routingConfigId: 'cfg-1' }
+    );
     expect(out.status).toBe(200);
     if (out.status === 200) {
       expect(out.data.artifacts.prices.prices[0].model).toBe('gpt-4o');

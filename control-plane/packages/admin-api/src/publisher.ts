@@ -2,7 +2,7 @@ import {
   ArtifactStore,
   WorkspaceManifest,
   artifactRedisKey,
-  compileConfigArtifact,
+  compileRoutingConfigArtifact,
   compileEnforcementsArtifact,
   compileKeyArtifact,
   compilePriceArtifact,
@@ -20,8 +20,8 @@ export function getReleaseRetention(): number {
 
 function artifactKeysForManifest(manifest: any): Set<string> {
   const keys = new Set<string>();
-  for (const [id, version] of Object.entries(manifest.configs ?? {})) {
-    keys.add(artifactRedisKey('cfg', id, Number(version)));
+  for (const [id, version] of Object.entries(manifest.routingConfigs ?? {})) {
+    keys.add(artifactRedisKey('rcfg', id, Number(version)));
   }
   for (const [id, version] of Object.entries(manifest.keys ?? {})) {
     keys.add(artifactRedisKey('key', id, Number(version)));
@@ -211,7 +211,7 @@ export async function publishWorkspace(
     const manifest: WorkspaceManifest = prevRes.rows[0]?.manifest ?? {
       workspaceId,
       release: Number(ws.release ?? 0),
-      configs: {},
+      routingConfigs: {},
       keys: {},
       enforcements: null,
       prices: null,
@@ -222,32 +222,36 @@ export async function publishWorkspace(
 
     const providerLookup = makeProviderLookup(client, workspaceId);
 
-    const cfgRes = await client.query(
-      `SELECT c.id, cv.config FROM configs c
-       JOIN config_versions cv ON cv.id = c.current_version_id
+    const routingCfgRes = await client.query(
+      `SELECT c.id, cv.config FROM routing_configs c
+       JOIN routing_config_versions cv ON cv.id = c.current_version_id
        WHERE c.workspace_id = $1 AND c.deleted_at IS NULL`,
       [workspaceId]
     );
-    const allConfigs: Array<{ id: string; config: any }> = cfgRes.rows;
+    const allRoutingConfigs: Array<{ id: string; config: any }> =
+      routingCfgRes.rows;
 
-    const compileAndStoreConfig = async (cfg: { id: string; config: any }) => {
-      const artifact = await compileConfigArtifact({
+    const compileAndStoreRoutingConfig = async (cfg: {
+      id: string;
+      config: any;
+    }) => {
+      const artifact = await compileRoutingConfigArtifact({
         workspaceId,
-        configId: cfg.id,
+        routingConfigId: cfg.id,
         artifactVersion: release,
         config: cfg.config,
         providerLookup,
       });
-      await deps.store.putArtifact('cfg', cfg.id, release, artifact);
-      manifest.configs[cfg.id] = release;
+      await deps.store.putArtifact('rcfg', cfg.id, release, artifact);
+      manifest.routingConfigs[cfg.id] = release;
     };
 
-    const compiledConfigIds = new Set<string>();
-    const recompileAllConfigs = async () => {
-      for (const cfg of allConfigs) {
-        if (compiledConfigIds.has(cfg.id)) continue;
-        await compileAndStoreConfig(cfg);
-        compiledConfigIds.add(cfg.id);
+    const compiledRoutingConfigIds = new Set<string>();
+    const recompileAllRoutingConfigs = async () => {
+      for (const cfg of allRoutingConfigs) {
+        if (compiledRoutingConfigIds.has(cfg.id)) continue;
+        await compileAndStoreRoutingConfig(cfg);
+        compiledRoutingConfigIds.add(cfg.id);
       }
     };
 
@@ -265,7 +269,7 @@ export async function publishWorkspace(
         artifactVersion: release,
         status: keyRow.status === 'active' ? 'active' : 'revoked',
         scopes: keyRow.scopes ?? [],
-        defaultConfigId: keyRow.default_config_id,
+        defaultRoutingConfigId: keyRow.default_routing_config_id,
         expiresAt: keyRow.expires_at
           ? new Date(keyRow.expires_at).toISOString()
           : null,
@@ -303,11 +307,11 @@ export async function publishWorkspace(
     };
 
     for (const job of jobsRes.rows) {
-      if (job.entity_type === 'config') {
-        const cfg = allConfigs.find((c) => c.id === job.entity_id);
+      if (job.entity_type === 'routing_config') {
+        const cfg = allRoutingConfigs.find((c) => c.id === job.entity_id);
         if (cfg) {
-          await compileAndStoreConfig(cfg);
-          compiledConfigIds.add(cfg.id);
+          await compileAndStoreRoutingConfig(cfg);
+          compiledRoutingConfigIds.add(cfg.id);
         }
       } else if (job.entity_type === 'provider') {
         const pRes = await client.query(
@@ -316,16 +320,16 @@ export async function publishWorkspace(
         );
         const slug = pRes.rows[0]?.slug;
         if (!slug) {
-          await recompileAllConfigs();
+          await recompileAllRoutingConfigs();
         } else {
           const normalizedSlug = slug.startsWith('@') ? slug.slice(1) : slug;
-          for (const cfg of allConfigs) {
+          for (const cfg of allRoutingConfigs) {
             if (
-              !compiledConfigIds.has(cfg.id) &&
+              !compiledRoutingConfigIds.has(cfg.id) &&
               collectProviderSlugs(cfg.config).includes(normalizedSlug)
             ) {
-              await compileAndStoreConfig(cfg);
-              compiledConfigIds.add(cfg.id);
+              await compileAndStoreRoutingConfig(cfg);
+              compiledRoutingConfigIds.add(cfg.id);
             }
           }
         }

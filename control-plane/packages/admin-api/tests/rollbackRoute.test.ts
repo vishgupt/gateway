@@ -7,7 +7,7 @@ import { createAdminApp } from '../src/app';
 import { signAdminToken } from '../src/auth';
 import { publishPendingOnce } from '../src/publisher';
 import { createProviderRepo } from '../src/repositories/providers';
-import { createConfigRepo } from '../src/repositories/configs';
+import { createRoutingConfigRepo } from '../src/repositories/routingConfigs';
 import { createApiKeyRepo } from '../src/repositories/apiKeys';
 import { createTestDb, truncateAll } from './helpers/db';
 
@@ -57,20 +57,20 @@ describe('rollback route', () => {
   it('rolls back, validates input and handles missing releases', async () => {
     if (!DB_URL) return;
     const providers = createProviderRepo(pool);
-    const configs = createConfigRepo(pool);
+    const routingConfigs = createRoutingConfigRepo(pool);
     const apiKeys = createApiKeyRepo(pool);
     const provider = await providers.create(wsId, {
       slug: '@openai-prod',
       provider_type: 'openai',
       credentials: { api_key: 'sk-1' },
     });
-    const config = await configs.create(wsId, {
+    const config = await routingConfigs.create(wsId, {
       slug: 'pc-main',
       config: { provider: '@openai-prod' },
     });
     await apiKeys.create(wsId, {
       name: 'default',
-      default_config_id: config.id,
+      default_routing_config_id: config.id,
     });
     await publishPendingOnce({ pool, store });
     await providers.update(wsId, provider.id, {
@@ -93,7 +93,7 @@ describe('rollback route', () => {
     expect(ok.status).toBe(200);
     const body = ((await ok.json()) as any).data;
     expect(body.release).toBe(3);
-    expect(body.manifest.configs[config.id]).toBe(1);
+    expect(body.manifest.routingConfigs[config.id]).toBe(1);
 
     const missing = await app.request('/v1/admin/rollback', {
       method: 'POST',

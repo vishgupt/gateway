@@ -7,7 +7,7 @@ export interface ApiKeyRecord {
   name: string;
   key_prefix: string;
   scopes: string[];
-  default_config_id: string | null;
+  default_routing_config_id: string | null;
   status: string;
   expires_at: string | null;
 }
@@ -27,7 +27,7 @@ function toRecord(row: any): ApiKeyRecord {
     name: row.name,
     key_prefix: row.key_prefix,
     scopes: row.scopes ?? [],
-    default_config_id: row.default_config_id,
+    default_routing_config_id: row.default_routing_config_id,
     status: row.status,
     expires_at: row.expires_at,
   };
@@ -41,7 +41,7 @@ export function createApiKeyRepo(pool: {
       const key = generateKey();
       const res = await pool.query(
         `INSERT INTO api_keys
-           (workspace_id, name, key_hash, key_prefix, scopes, default_config_id, expires_at)
+           (workspace_id, name, key_hash, key_prefix, scopes, default_routing_config_id, expires_at)
          VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7) RETURNING *`,
         [
           workspaceId,
@@ -49,7 +49,7 @@ export function createApiKeyRepo(pool: {
           hashApiKey(key),
           key.slice(0, 8),
           JSON.stringify(input.scopes ?? []),
-          input.default_config_id ?? null,
+          input.default_routing_config_id ?? null,
           input.expires_at ?? null,
         ]
       );
@@ -90,7 +90,7 @@ export function createApiKeyRepo(pool: {
         `UPDATE api_keys SET
            name = COALESCE($3, name),
            scopes = COALESCE($4::jsonb, scopes),
-           default_config_id = CASE WHEN $5 THEN $6::uuid ELSE default_config_id END,
+           default_routing_config_id = CASE WHEN $5 THEN $6::uuid ELSE default_routing_config_id END,
            status = COALESCE($7, status),
            expires_at = CASE WHEN $8 THEN $9::timestamptz ELSE expires_at END,
            updated_at = now()
@@ -101,8 +101,8 @@ export function createApiKeyRepo(pool: {
           id,
           input.name ?? null,
           input.scopes ? JSON.stringify(input.scopes) : null,
-          input.default_config_id !== undefined,
-          input.default_config_id ?? null,
+          input.default_routing_config_id !== undefined,
+          input.default_routing_config_id ?? null,
           input.status ?? null,
           input.expires_at !== undefined,
           input.expires_at ?? null,

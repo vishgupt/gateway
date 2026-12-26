@@ -1,12 +1,12 @@
 import { Hono } from 'hono';
 import {
-  configCreateSchema,
-  configUpdateSchema,
+  routingConfigCreateSchema,
+  routingConfigUpdateSchema,
 } from '@gateway/control-schema';
-import type { ConfigRepo } from '../repositories/configs';
+import type { RoutingConfigRepo } from '../repositories/routingConfigs';
 import type { AdminEnv } from '../auth';
 
-export function configRoutes(repo: ConfigRepo): Hono<AdminEnv> {
+export function routingConfigRoutes(repo: RoutingConfigRepo): Hono<AdminEnv> {
   const app = new Hono<AdminEnv>();
 
   app.get('/', async (c) => {
@@ -14,7 +14,7 @@ export function configRoutes(repo: ConfigRepo): Hono<AdminEnv> {
   });
 
   app.post('/', async (c) => {
-    const parsed = configCreateSchema.safeParse(await c.req.json());
+    const parsed = routingConfigCreateSchema.safeParse(await c.req.json());
     if (!parsed.success) {
       return c.json(
         { error: 'invalid_input', issues: parsed.error.issues },
@@ -45,7 +45,7 @@ export function configRoutes(repo: ConfigRepo): Hono<AdminEnv> {
   });
 
   app.patch('/:id', async (c) => {
-    const parsed = configUpdateSchema.safeParse(await c.req.json());
+    const parsed = routingConfigUpdateSchema.safeParse(await c.req.json());
     if (!parsed.success) {
       return c.json(
         { error: 'invalid_input', issues: parsed.error.issues },

@@ -5,7 +5,7 @@ import {
 } from '@gateway/control-schema';
 import { createConfigServiceApp } from '../src/app';
 import { createProviderRepo } from '../../admin-api/src/repositories/providers';
-import { createConfigRepo } from '../../admin-api/src/repositories/configs';
+import { createRoutingConfigRepo } from '../../admin-api/src/repositories/routingConfigs';
 import { createApiKeyRepo } from '../../admin-api/src/repositories/apiKeys';
 import { publishPendingOnce } from '../../admin-api/src/publisher';
 import { createTestDb, truncateAll } from '../../admin-api/tests/helpers/db';
@@ -41,7 +41,7 @@ describe('config sync end-to-end', () => {
     if (!DB_URL) return;
     const store = createArtifactStore(createMemoryKeyValue());
     const providers = createProviderRepo(pool);
-    const configs = createConfigRepo(pool);
+    const routingConfigs = createRoutingConfigRepo(pool);
     const apiKeys = createApiKeyRepo(pool);
 
     const provider = await providers.create(wsId, {
@@ -49,13 +49,13 @@ describe('config sync end-to-end', () => {
       provider_type: 'openai',
       credentials: { api_key: 'sk-1' },
     });
-    const config = await configs.create(wsId, {
+    const config = await routingConfigs.create(wsId, {
       slug: 'pc-main',
       config: { provider: '@openai-prod' },
     });
     const { plaintextKey } = await apiKeys.create(wsId, {
       name: 'default',
-      default_config_id: config.id,
+      default_routing_config_id: config.id,
     });
     await publishPendingOnce({ pool, store });
 
@@ -73,7 +73,7 @@ describe('config sync end-to-end', () => {
     expect(boot.status).toBe(200);
     const bootData = ((await boot.json()) as any).data;
     expect(bootData.release).toBe(1);
-    expect(bootData.artifacts.config.config.apiKey).toBe('sk-1');
+    expect(bootData.artifacts.routingConfig.config.apiKey).toBe('sk-1');
 
     // Provider credential rotation -> new release + new config artifact.
     await providers.update(wsId, provider.id, {
@@ -93,17 +93,17 @@ describe('config sync end-to-end', () => {
       headers: authHeaders,
     });
     const manifest = ((await manifestRes.json()) as any).data;
-    expect(manifest.configs[config.id]).toBe(2);
+    expect(manifest.routingConfigs[config.id]).toBe(2);
 
     const batch = await app.request('/internal/artifacts/batch', {
       method: 'POST',
       headers: authHeaders,
       body: JSON.stringify({
         workspaceId: wsId,
-        refs: [{ type: 'cfg', id: config.id, version: 2 }],
+        refs: [{ type: 'rcfg', id: config.id, version: 2 }],
       }),
     });
     const batchData = ((await batch.json()) as any).data;
-    expect(batchData[`cfg:${config.id}:2`].config.apiKey).toBe('sk-2');
+    expect(batchData[`rcfg:${config.id}:2`].config.apiKey).toBe('sk-2');
   });
 });

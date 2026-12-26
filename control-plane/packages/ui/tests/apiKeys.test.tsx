@@ -22,7 +22,7 @@ describe('ApiKeysPage', () => {
               name: 'app',
               key_prefix: 'pk_secret',
               scopes: [],
-              default_config_id: null,
+              default_routing_config_id: null,
               status: 'active',
               expires_at: null,
               key: 'pk_secret_123',
@@ -31,7 +31,7 @@ describe('ApiKeysPage', () => {
         };
       }
       if (url === '/v1/admin/api-keys') return { body: { data: [] } };
-      if (url === '/v1/admin/configs') return { body: { data: [] } };
+      if (url === '/v1/admin/routing-configs') return { body: { data: [] } };
       return { body: { data: [] } };
     });
 

@@ -60,11 +60,11 @@ export function createConfigResolver(options: ResolverOptions = {}) {
 
     if (parseInlineConfig(configHeader)) return next();
 
-    const configId =
+    const routingConfigId =
       configHeader && !parseInlineConfig(configHeader)
         ? configHeader.trim()
         : undefined;
-    if (!configId && !apiKey) return next();
+    if (!routingConfigId && !apiKey) return next();
 
     const baseUrl = getEnv(c, 'CONFIG_SERVICE_URL');
     if (!baseUrl) return next();
@@ -81,7 +81,10 @@ export function createConfigResolver(options: ResolverOptions = {}) {
       let keyInfo = keyHash ? syncer.getKeyInfo(keyHash) : undefined;
       let workspaceId = keyInfo?.workspaceId;
       if (!workspaceId) {
-        const boot = await client.bootstrap(ctx, { apiKey, configId });
+        const boot = await client.bootstrap(ctx, {
+          apiKey,
+          routingConfigId,
+        });
         if (boot.status !== 200 || !boot.data) {
           const status = boot.status === 401 ? 401 : 404;
           return c.json(
@@ -126,18 +129,22 @@ export function createConfigResolver(options: ResolverOptions = {}) {
         }
       }
 
-      const resolvedConfigId = configId ?? keyArtifact?.defaultConfigId;
-      if (!resolvedConfigId) {
-        return c.json({ status: 'failure', error: 'no_config' }, 404);
+      const resolvedRoutingConfigId =
+        routingConfigId ?? keyArtifact?.defaultRoutingConfigId;
+      if (!resolvedRoutingConfigId) {
+        return c.json({ status: 'failure', error: 'no_routing_config' }, 404);
       }
-      const cv = snapshot.manifest.configs[resolvedConfigId];
+      const cv = snapshot.manifest.routingConfigs[resolvedRoutingConfigId];
       if (cv === undefined) {
-        return c.json({ status: 'failure', error: 'config_not_found' }, 404);
+        return c.json(
+          { status: 'failure', error: 'routing_config_not_found' },
+          404
+        );
       }
-      const configArtifact = await store.get(
-        artifactKey('cfg', resolvedConfigId, cv)
+      const routingConfigArtifact = await store.get(
+        artifactKey('rcfg', resolvedRoutingConfigId, cv)
       );
-      if (!configArtifact) {
+      if (!routingConfigArtifact) {
         return c.json({ status: 'failure', error: 'artifact_not_found' }, 503);
       }
 
@@ -179,8 +186,8 @@ export function createConfigResolver(options: ResolverOptions = {}) {
       c.set('enforcements', enforcements);
       c.set('debugLog', Boolean(enforcements.debug_log));
 
-      c.set('resolvedConfig', configArtifact.config);
-      c.set('configEnvelope', configArtifact);
+      c.set('resolvedConfig', routingConfigArtifact.config);
+      c.set('configEnvelope', routingConfigArtifact);
       return next();
     } catch {
       return c.json(

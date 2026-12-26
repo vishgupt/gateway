@@ -1,21 +1,21 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { ConfigsPage } from '../src/pages/ConfigsPage';
+import { RoutingConfigsPage } from '../src/pages/RoutingConfigsPage';
 import { mockFetch, jsonBody } from './mockApi';
 
-describe('ConfigsPage', () => {
+describe('RoutingConfigsPage', () => {
   beforeEach(() => {
     localStorage.clear();
   });
 
-  it('lists configs and creates a config with parsed JSON', async () => {
+  it('lists routing configs and creates one with parsed JSON', async () => {
     const posts: any[] = [];
     mockFetch((url, init) => {
-      if (url === '/v1/admin/configs' && init?.method === 'POST') {
+      if (url === '/v1/admin/routing-configs' && init?.method === 'POST') {
         posts.push(jsonBody(init));
         return { status: 201, body: { data: { id: 'cfg-2' } } };
       }
-      if (url === '/v1/admin/configs') {
+      if (url === '/v1/admin/routing-configs') {
         return {
           body: {
             data: [
@@ -36,14 +36,16 @@ describe('ConfigsPage', () => {
       return { body: { data: [] } };
     });
 
-    render(<ConfigsPage />);
+    render(<RoutingConfigsPage />);
     expect(await screen.findByText('pc-main')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /new config/i }));
+    fireEvent.click(
+      screen.getByRole('button', { name: /new routing config/i })
+    );
     fireEvent.change(screen.getByLabelText('Slug'), {
       target: { value: 'new-cfg' },
     });
-    fireEvent.change(screen.getByLabelText('Config JSON'), {
+    fireEvent.change(screen.getByLabelText('Routing config JSON'), {
       target: { value: '{"provider":"openai"}' },
     });
     fireEvent.click(screen.getByRole('button', { name: /^save$/i }));

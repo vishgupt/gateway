@@ -1,6 +1,6 @@
 import {
   providerCreateSchema,
-  configUpdateSchema,
+  routingConfigUpdateSchema,
   apiKeyCreateSchema,
 } from '../src/schemas';
 
@@ -21,7 +21,9 @@ describe('admin schemas', () => {
   });
 
   it('accepts a partial config update', () => {
-    expect(configUpdateSchema.safeParse({ name: 'x' }).success).toBe(true);
+    expect(routingConfigUpdateSchema.safeParse({ name: 'x' }).success).toBe(
+      true
+    );
   });
 
   it('requires api key name', () => {

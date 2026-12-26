@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { KeyRound, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useLoad } from '../lib/useLoad';
-import type { ApiKeyRecord, ConfigRecord } from '../lib/types';
+import type { ApiKeyRecord, RoutingConfigRecord } from '../lib/types';
 import {
   Badge,
   Button,
@@ -25,10 +25,10 @@ import { KeyRevealModal } from '../components/KeyRevealModal';
 
 export function ApiKeysPage() {
   const { data, error, loading, reload } = useLoad(() =>
-    Promise.all([api.apiKeys.list(), api.configs.list()])
+    Promise.all([api.apiKeys.list(), api.routingConfigs.list()])
   );
   const keys = data?.[0] ?? [];
-  const configs: ConfigRecord[] = data?.[1] ?? [];
+  const routingConfigs: RoutingConfigRecord[] = data?.[1] ?? [];
   const [actionError, setActionError] = useState<string | null>(null);
   const [modal, setModal] = useState<{
     open: boolean;
@@ -38,7 +38,7 @@ export function ApiKeysPage() {
     editing: null,
   });
   const [name, setName] = useState('');
-  const [defaultConfigId, setDefaultConfigId] = useState('');
+  const [defaultRoutingConfigId, setDefaultRoutingConfigId] = useState('');
   const [scopesText, setScopesText] = useState('');
   const [status, setStatus] = useState('active');
   const [saving, setSaving] = useState(false);
@@ -52,7 +52,7 @@ export function ApiKeysPage() {
     setActionError(null);
     setModal({ open: true, editing });
     setName(editing?.name ?? '');
-    setDefaultConfigId(editing?.default_config_id ?? '');
+    setDefaultRoutingConfigId(editing?.default_routing_config_id ?? '');
     setScopesText((editing?.scopes ?? []).join(','));
     setStatus(editing?.status ?? 'active');
   };
@@ -70,15 +70,19 @@ export function ApiKeysPage() {
           .map((s) => s.trim())
           .filter(Boolean),
       };
-      if (defaultConfigId) payload.default_config_id = defaultConfigId;
+      if (defaultRoutingConfigId)
+        payload.default_routing_config_id = defaultRoutingConfigId;
       if (!modal.editing) {
         const created = await api.apiKeys.create(payload);
         if (created.key)
           setRevealed({ title: 'API key created', key: created.key });
       } else {
         payload.status = status;
-        if (modal.editing.default_config_id && !defaultConfigId) {
-          payload.default_config_id = null;
+        if (
+          modal.editing.default_routing_config_id &&
+          !defaultRoutingConfigId
+        ) {
+          payload.default_routing_config_id = null;
         }
         await api.apiKeys.update(modal.editing.id, payload);
       }
@@ -168,8 +172,9 @@ export function ApiKeysPage() {
                   </Badge>
                 </Td>
                 <Td className="text-slate-600">
-                  {configs.find((c) => c.id === k.default_config_id)?.slug ??
-                    '—'}
+                  {routingConfigs.find(
+                    (c) => c.id === k.default_routing_config_id
+                  )?.slug ?? '—'}
                 </Td>
                 <Td className="text-right">
                   <div className="inline-flex gap-1.5">
@@ -230,13 +235,13 @@ export function ApiKeysPage() {
                 placeholder="production-app"
               />
             </Field>
-            <Field label="Default config">
+            <Field label="Default routing config">
               <Select
-                value={defaultConfigId}
-                onChange={(e) => setDefaultConfigId(e.target.value)}
+                value={defaultRoutingConfigId}
+                onChange={(e) => setDefaultRoutingConfigId(e.target.value)}
               >
                 <option value="">None</option>
-                {configs.map((c) => (
+                {routingConfigs.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.slug}
                   </option>

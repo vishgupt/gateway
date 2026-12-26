@@ -58,7 +58,7 @@ describe('RollbackPage', () => {
               {
                 release: 2,
                 createdAt: new Date().toISOString(),
-                configCount: 1,
+                routingConfigCount: 1,
                 keyCount: 1,
                 hasEnforcements: false,
                 hasPrices: false,
@@ -66,7 +66,7 @@ describe('RollbackPage', () => {
               {
                 release: 1,
                 createdAt: new Date().toISOString(),
-                configCount: 1,
+                routingConfigCount: 1,
                 keyCount: 1,
                 hasEnforcements: false,
                 hasPrices: false,

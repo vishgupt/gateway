@@ -5,7 +5,7 @@ import {
 } from '@gateway/control-schema';
 import { createConfigServiceApp } from '../src/app';
 import { createProviderRepo } from '../../admin-api/src/repositories/providers';
-import { createConfigRepo } from '../../admin-api/src/repositories/configs';
+import { createRoutingConfigRepo } from '../../admin-api/src/repositories/routingConfigs';
 import { createApiKeyRepo } from '../../admin-api/src/repositories/apiKeys';
 import { createPolicyRepo } from '../../admin-api/src/repositories/policies';
 import { createModelPriceRepo } from '../../admin-api/src/repositories/modelPrices';
@@ -43,7 +43,7 @@ describe('policies end-to-end', () => {
     if (!DB_URL) return;
     const store = createArtifactStore(createMemoryKeyValue());
     const providers = createProviderRepo(pool);
-    const configs = createConfigRepo(pool);
+    const routingConfigs = createRoutingConfigRepo(pool);
     const apiKeys = createApiKeyRepo(pool);
     const policies = createPolicyRepo(pool);
     const modelPrices = createModelPriceRepo(pool);
@@ -53,13 +53,13 @@ describe('policies end-to-end', () => {
       provider_type: 'openai',
       credentials: { api_key: 'sk-1' },
     });
-    const config = await configs.create(wsId, {
+    const config = await routingConfigs.create(wsId, {
       slug: 'pc-main',
       config: { provider: '@openai-prod' },
     });
     const { record: keyRecord, plaintextKey } = await apiKeys.create(wsId, {
       name: 'default',
-      default_config_id: config.id,
+      default_routing_config_id: config.id,
     });
     const policy = await policies.create(wsId, {
       name: 'usage',

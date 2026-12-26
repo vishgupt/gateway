@@ -5,7 +5,7 @@ import {
 } from '@gateway/control-schema';
 import { publishPendingOnce } from '../src/publisher';
 import { createProviderRepo } from '../src/repositories/providers';
-import { createConfigRepo } from '../src/repositories/configs';
+import { createRoutingConfigRepo } from '../src/repositories/routingConfigs';
 import { createApiKeyRepo } from '../src/repositories/apiKeys';
 import { createPolicyRepo } from '../src/repositories/policies';
 import { createModelPriceRepo } from '../src/repositories/modelPrices';
@@ -42,7 +42,7 @@ describe('publisher policies and prices', () => {
     if (!DB_URL) return;
     const store = createArtifactStore(createMemoryKeyValue());
     const providers = createProviderRepo(pool);
-    const configs = createConfigRepo(pool);
+    const routingConfigs = createRoutingConfigRepo(pool);
     const apiKeys = createApiKeyRepo(pool);
     const policies = createPolicyRepo(pool);
     const prices = createModelPriceRepo(pool);
@@ -52,13 +52,13 @@ describe('publisher policies and prices', () => {
       provider_type: 'openai',
       credentials: { api_key: 'sk-1' },
     });
-    const config = await configs.create(wsId, {
+    const config = await routingConfigs.create(wsId, {
       slug: 'pc-main',
       config: { provider: '@openai-prod' },
     });
     const key = await apiKeys.create(wsId, {
       name: 'default',
-      default_config_id: config.id,
+      default_routing_config_id: config.id,
     });
     await publishPendingOnce({ pool, store });
 

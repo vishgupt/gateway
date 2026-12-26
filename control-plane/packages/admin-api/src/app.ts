@@ -2,8 +2,8 @@ import { Hono } from 'hono';
 import { adminAuthMiddleware, type AdminEnv } from './auth';
 import { createProviderRepo } from './repositories/providers';
 import { providerRoutes } from './routes/providers';
-import { createConfigRepo } from './repositories/configs';
-import { configRoutes } from './routes/configs';
+import { createRoutingConfigRepo } from './repositories/routingConfigs';
+import { routingConfigRoutes } from './routes/routingConfigs';
 import { createApiKeyRepo } from './repositories/apiKeys';
 import { apiKeyRoutes } from './routes/apiKeys';
 import { createPolicyRepo } from './repositories/policies';
@@ -32,7 +32,7 @@ export interface AdminAppDeps {
 export function createAdminApp(deps: AdminAppDeps): Hono<AdminEnv> {
   const app = new Hono<AdminEnv>();
   const providers = createProviderRepo(deps.pool);
-  const configs = createConfigRepo(deps.pool);
+  const routingConfigs = createRoutingConfigRepo(deps.pool);
 
   app.get('/health', (c) => c.json({ ok: true }));
 
@@ -43,7 +43,7 @@ export function createAdminApp(deps: AdminAppDeps): Hono<AdminEnv> {
   app.post('/v1/admin/auth/switch', switchHandler(deps.pool));
   app.get('/v1/admin/me', meHandler(deps.pool));
   app.route('/v1/admin/providers', providerRoutes(providers));
-  app.route('/v1/admin/configs', configRoutes(configs));
+  app.route('/v1/admin/routing-configs', routingConfigRoutes(routingConfigs));
   app.route('/v1/admin/api-keys', apiKeyRoutes(createApiKeyRepo(deps.pool)));
   app.route('/v1/admin/policies', policyRoutes(createPolicyRepo(deps.pool)));
   app.route(

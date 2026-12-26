@@ -22,8 +22,8 @@ export async function collectWorkspaceArtifactKeys(
     const wsId = row.workspace_id;
     keys.add(manifestRedisKey(wsId, Number(row.release)));
     const manifest: any = row.manifest ?? {};
-    for (const [id, version] of Object.entries(manifest.configs ?? {})) {
-      keys.add(artifactRedisKey('cfg', id, Number(version)));
+    for (const [id, version] of Object.entries(manifest.routingConfigs ?? {})) {
+      keys.add(artifactRedisKey('rcfg', id, Number(version)));
     }
     for (const [id, version] of Object.entries(manifest.keys ?? {})) {
       keys.add(artifactRedisKey('key', id, Number(version)));

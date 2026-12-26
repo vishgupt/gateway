@@ -1,7 +1,7 @@
 import {
   CompiledPolicies,
   CompiledPolicyRule,
-  ConfigArtifact,
+  RoutingConfigArtifact,
   EnforcementsArtifact,
   KeyArtifact,
   PriceArtifact,
@@ -24,13 +24,13 @@ export function collectProviderSlugs(config: Record<string, any>): string[] {
   return out;
 }
 
-export async function compileConfigArtifact(input: {
+export async function compileRoutingConfigArtifact(input: {
   workspaceId: string;
-  configId: string;
+  routingConfigId: string;
   artifactVersion: number;
   config: Record<string, any>;
   providerLookup: ProviderLookup;
-}): Promise<ConfigArtifact> {
+}): Promise<RoutingConfigArtifact> {
   const resolved = await resolveProviderSlugs(
     input.config,
     input.providerLookup
@@ -38,7 +38,7 @@ export async function compileConfigArtifact(input: {
   return {
     schemaVersion: 1,
     workspaceId: input.workspaceId,
-    configId: input.configId,
+    routingConfigId: input.routingConfigId,
     artifactVersion: input.artifactVersion,
     config: convertKeysToCamelCase(resolved, CONFIG_KEYS_TO_PRESERVE),
   };
@@ -50,7 +50,7 @@ export function compileKeyArtifact(input: {
   artifactVersion: number;
   status: 'active' | 'revoked';
   scopes?: string[];
-  defaultConfigId?: string | null;
+  defaultRoutingConfigId?: string | null;
   expiresAt?: string | null;
   policies?: CompiledPolicies;
 }): KeyArtifact {
@@ -61,7 +61,7 @@ export function compileKeyArtifact(input: {
     artifactVersion: input.artifactVersion,
     status: input.status,
     scopes: input.scopes ?? [],
-    defaultConfigId: input.defaultConfigId ?? null,
+    defaultRoutingConfigId: input.defaultRoutingConfigId ?? null,
     expiresAt: input.expiresAt ?? null,
     policies: input.policies ?? { rules: [] },
   };

@@ -5,7 +5,7 @@ import {
 } from '@gateway/control-schema';
 import { publishPendingOnce } from '../src/publisher';
 import { createProviderRepo } from '../src/repositories/providers';
-import { createConfigRepo } from '../src/repositories/configs';
+import { createRoutingConfigRepo } from '../src/repositories/routingConfigs';
 import { createApiKeyRepo } from '../src/repositories/apiKeys';
 import { createWorkspaceRepo } from '../src/repositories/workspaces';
 import { createTestDb, truncateAll } from './helpers/db';
@@ -41,7 +41,7 @@ describe('publisher', () => {
     if (!DB_URL) return;
     const store = createArtifactStore(createMemoryKeyValue());
     const providers = createProviderRepo(pool);
-    const configs = createConfigRepo(pool);
+    const routingConfigs = createRoutingConfigRepo(pool);
     const apiKeys = createApiKeyRepo(pool);
 
     const provider = await providers.create(wsId, {
@@ -49,13 +49,13 @@ describe('publisher', () => {
       provider_type: 'openai',
       credentials: { api_key: 'sk-1' },
     });
-    const config = await configs.create(wsId, {
+    const config = await routingConfigs.create(wsId, {
       slug: 'pc-main',
       config: { provider: '@openai-prod' },
     });
     const key = await apiKeys.create(wsId, {
       name: 'default',
-      default_config_id: config.id,
+      default_routing_config_id: config.id,
     });
 
     await publishPendingOnce({ pool, store });
@@ -66,10 +66,10 @@ describe('publisher', () => {
     expect(Number(rel1.rows[0].release)).toBe(1);
 
     const manifest1 = await store.getManifest(wsId, 1);
-    expect(manifest1?.configs[config.id]).toBe(1);
+    expect(manifest1?.routingConfigs[config.id]).toBe(1);
     expect(manifest1?.keys[key.record.id]).toBe(1);
 
-    const cfgArtifact = await store.getArtifact('cfg', config.id, 1);
+    const cfgArtifact = await store.getArtifact('rcfg', config.id, 1);
     expect(cfgArtifact.config.provider).toBe('openai');
     expect(cfgArtifact.config.apiKey).toBe('sk-1');
 
@@ -79,8 +79,8 @@ describe('publisher', () => {
     });
     await publishPendingOnce({ pool, store });
     const manifest2 = await store.getManifest(wsId, 2);
-    expect(manifest2?.configs[config.id]).toBe(2);
-    const cfgArtifact2 = await store.getArtifact('cfg', config.id, 2);
+    expect(manifest2?.routingConfigs[config.id]).toBe(2);
+    const cfgArtifact2 = await store.getArtifact('rcfg', config.id, 2);
     expect(cfgArtifact2.config.apiKey).toBe('sk-2');
 
     // Revoking key produces a new key artifact version with status revoked.

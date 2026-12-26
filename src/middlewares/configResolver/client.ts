@@ -4,7 +4,7 @@ export interface SyncContext {
 }
 
 export interface ArtifactRef {
-  type: 'cfg' | 'key' | 'enf' | 'price';
+  type: 'rcfg' | 'key' | 'enf' | 'price';
   id: string;
   version: number;
 }
@@ -15,7 +15,7 @@ export interface BootstrapResponseData {
   manifest: {
     workspaceId: string;
     release: number;
-    configs: Record<string, number>;
+    routingConfigs: Record<string, number>;
     keys: Record<string, number>;
     enforcements: number | null;
     prices?: number | null;
@@ -23,7 +23,7 @@ export interface BootstrapResponseData {
   keyId?: string;
   artifacts: {
     key?: any;
-    config?: any;
+    routingConfig?: any;
     enforcements?: any;
     prices?: any;
   };
@@ -32,7 +32,7 @@ export interface BootstrapResponseData {
 export interface ConfigSyncClient {
   bootstrap(
     ctx: SyncContext,
-    input: { apiKey?: string; configId?: string }
+    input: { apiKey?: string; routingConfigId?: string }
   ): Promise<{ status: number; data?: BootstrapResponseData; error?: string }>;
   fetchReleases(
     ctx: SyncContext,

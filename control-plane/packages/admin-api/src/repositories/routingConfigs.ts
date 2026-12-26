@@ -1,14 +1,14 @@
 import { enqueuePublishJob } from './publishJobs';
 
-export interface ConfigVersionRecord {
+export interface RoutingConfigVersionRecord {
   id: string;
-  config_id: string;
+  routing_config_id: string;
   version_no: number;
   config: Record<string, any>;
   published_at: string;
 }
 
-export interface ConfigRecord {
+export interface RoutingConfigRecord {
   id: string;
   workspace_id: string;
   slug: string;
@@ -19,7 +19,7 @@ export interface ConfigRecord {
   is_default: boolean;
 }
 
-function toRecord(row: any): ConfigRecord {
+function toRecord(row: any): RoutingConfigRecord {
   return {
     id: row.id,
     workspace_id: row.workspace_id,
@@ -35,17 +35,20 @@ function toRecord(row: any): ConfigRecord {
   };
 }
 
-export function createConfigRepo(pool: {
+export function createRoutingConfigRepo(pool: {
   query: (...a: any[]) => Promise<any>;
   connect?: (...a: any[]) => Promise<any>;
 }) {
   return {
-    async create(workspaceId: string, input: any): Promise<ConfigRecord> {
+    async create(
+      workspaceId: string,
+      input: any
+    ): Promise<RoutingConfigRecord> {
       const client = await (pool as any).connect();
       try {
         await client.query('BEGIN');
         const cfg = await client.query(
-          `INSERT INTO configs (workspace_id, slug, name, is_default)
+          `INSERT INTO routing_configs (workspace_id, slug, name, is_default)
            VALUES ($1,$2,$3,$4) RETURNING *`,
           [
             workspaceId,
@@ -54,20 +57,20 @@ export function createConfigRepo(pool: {
             input.is_default ?? false,
           ]
         );
-        const configId = cfg.rows[0].id;
+        const routingConfigId = cfg.rows[0].id;
         const ver = await client.query(
-          `INSERT INTO config_versions (config_id, version_no, config)
+          `INSERT INTO routing_config_versions (routing_config_id, version_no, config)
            VALUES ($1, 1, $2) RETURNING *`,
-          [configId, input.config]
+          [routingConfigId, input.config]
         );
         await client.query(
-          'UPDATE configs SET current_version_id = $2 WHERE id = $1',
-          [configId, ver.rows[0].id]
+          'UPDATE routing_configs SET current_version_id = $2 WHERE id = $1',
+          [routingConfigId, ver.rows[0].id]
         );
         await enqueuePublishJob(client, {
           workspaceId,
-          entityType: 'config',
-          entityId: configId,
+          entityType: 'routing_config',
+          entityId: routingConfigId,
         });
         await client.query('COMMIT');
         return toRecord({
@@ -88,7 +91,7 @@ export function createConfigRepo(pool: {
       workspaceId: string,
       id: string,
       input: any
-    ): Promise<ConfigRecord | null> {
+    ): Promise<RoutingConfigRecord | null> {
       const current = await this.get(workspaceId, id);
       if (!current) return null;
       const client = await (pool as any).connect();
@@ -100,7 +103,7 @@ export function createConfigRepo(pool: {
         if (input.config !== undefined) {
           const nextNo = (current.current_version_no ?? 0) + 1;
           const ver = await client.query(
-            `INSERT INTO config_versions (config_id, version_no, config)
+            `INSERT INTO routing_config_versions (routing_config_id, version_no, config)
              VALUES ($1,$2,$3) RETURNING *`,
             [id, nextNo, input.config]
           );
@@ -109,7 +112,7 @@ export function createConfigRepo(pool: {
           config = ver.rows[0].config;
         }
         const updated = await client.query(
-          `UPDATE configs SET
+          `UPDATE routing_configs SET
              name = COALESCE($3, name),
              is_default = COALESCE($4, is_default),
              current_version_id = $5,
@@ -127,7 +130,7 @@ export function createConfigRepo(pool: {
         if (input.config !== undefined) {
           await enqueuePublishJob(client, {
             workspaceId,
-            entityType: 'config',
+            entityType: 'routing_config',
             entityId: id,
           });
         }
@@ -145,11 +148,11 @@ export function createConfigRepo(pool: {
       }
     },
 
-    async list(workspaceId: string): Promise<ConfigRecord[]> {
+    async list(workspaceId: string): Promise<RoutingConfigRecord[]> {
       const res = await pool.query(
         `SELECT c.*, cv.version_no AS current_version_no, cv.config
-         FROM configs c
-         LEFT JOIN config_versions cv ON cv.id = c.current_version_id
+         FROM routing_configs c
+         LEFT JOIN routing_config_versions cv ON cv.id = c.current_version_id
          WHERE c.workspace_id = $1 AND c.deleted_at IS NULL
          ORDER BY c.created_at`,
         [workspaceId]
@@ -157,22 +160,25 @@ export function createConfigRepo(pool: {
       return res.rows.map(toRecord);
     },
 
-    async get(workspaceId: string, id: string): Promise<ConfigRecord | null> {
+    async get(
+      workspaceId: string,
+      id: string
+    ): Promise<RoutingConfigRecord | null> {
       const res = await pool.query(
         `SELECT c.*, cv.version_no AS current_version_no, cv.config
-         FROM configs c
-         LEFT JOIN config_versions cv ON cv.id = c.current_version_id
+         FROM routing_configs c
+         LEFT JOIN routing_config_versions cv ON cv.id = c.current_version_id
          WHERE c.workspace_id = $1 AND c.id = $2 AND c.deleted_at IS NULL`,
         [workspaceId, id]
       );
       return res.rows[0] ? toRecord(res.rows[0]) : null;
     },
 
-    async findById(id: string): Promise<ConfigRecord | null> {
+    async findById(id: string): Promise<RoutingConfigRecord | null> {
       const res = await pool.query(
         `SELECT c.*, cv.version_no AS current_version_no, cv.config
-         FROM configs c
-         LEFT JOIN config_versions cv ON cv.id = c.current_version_id
+         FROM routing_configs c
+         LEFT JOIN routing_config_versions cv ON cv.id = c.current_version_id
          WHERE c.id = $1 AND c.deleted_at IS NULL`,
         [id]
       );
@@ -182,11 +188,11 @@ export function createConfigRepo(pool: {
     async listVersions(
       workspaceId: string,
       id: string
-    ): Promise<ConfigVersionRecord[]> {
+    ): Promise<RoutingConfigVersionRecord[]> {
       const res = await pool.query(
-        `SELECT cv.* FROM config_versions cv
-         JOIN configs c ON c.id = cv.config_id
-         WHERE c.workspace_id = $1 AND cv.config_id = $2
+        `SELECT cv.* FROM routing_config_versions cv
+         JOIN routing_configs c ON c.id = cv.routing_config_id
+         WHERE c.workspace_id = $1 AND cv.routing_config_id = $2
          ORDER BY cv.version_no DESC`,
         [workspaceId, id]
       );
@@ -198,13 +204,13 @@ export function createConfigRepo(pool: {
         id: string;
         workspace_id: string;
         config: Record<string, any>;
-        config_version_no: number;
+        routing_config_version_no: number;
       }>
     > {
       const res = await pool.query(
-        `SELECT c.id, c.workspace_id, cv.config, cv.version_no AS config_version_no
-         FROM configs c
-         JOIN config_versions cv ON cv.id = c.current_version_id
+        `SELECT c.id, c.workspace_id, cv.config, cv.version_no AS routing_config_version_no
+         FROM routing_configs c
+         JOIN routing_config_versions cv ON cv.id = c.current_version_id
          WHERE c.workspace_id = $1 AND c.deleted_at IS NULL`,
         [workspaceId]
       );
@@ -212,13 +218,13 @@ export function createConfigRepo(pool: {
         id: r.id,
         workspace_id: r.workspace_id,
         config: r.config,
-        config_version_no: Number(r.config_version_no),
+        routing_config_version_no: Number(r.routing_config_version_no),
       }));
     },
 
     async remove(workspaceId: string, id: string): Promise<boolean> {
       const res = await pool.query(
-        `UPDATE configs SET deleted_at = now()
+        `UPDATE routing_configs SET deleted_at = now()
          WHERE workspace_id = $1 AND id = $2 AND deleted_at IS NULL RETURNING id`,
         [workspaceId, id]
       );
@@ -227,4 +233,4 @@ export function createConfigRepo(pool: {
   };
 }
 
-export type ConfigRepo = ReturnType<typeof createConfigRepo>;
+export type RoutingConfigRepo = ReturnType<typeof createRoutingConfigRepo>;

@@ -46,13 +46,13 @@ describe('config service endpoints', () => {
     await store.putManifest('ws-1', 2, {
       workspaceId: 'ws-1',
       release: 2,
-      configs: {},
+      routingConfigs: {},
       keys: {},
       enforcements: null,
       prices: null,
     });
-    await store.putArtifact('cfg', 'cfg-1', 2, {
-      configId: 'cfg-1',
+    await store.putArtifact('rcfg', 'cfg-1', 2, {
+      routingConfigId: 'cfg-1',
       config: {},
     });
     const app = createConfigServiceApp({
@@ -77,12 +77,12 @@ describe('config service endpoints', () => {
       headers,
       body: JSON.stringify({
         workspaceId: 'ws-1',
-        refs: [{ type: 'cfg', id: 'cfg-1', version: 2 }],
+        refs: [{ type: 'rcfg', id: 'cfg-1', version: 2 }],
       }),
     });
     expect(batch.status).toBe(200);
-    expect(((await batch.json()) as any).data['cfg:cfg-1:2']).toEqual({
-      configId: 'cfg-1',
+    expect(((await batch.json()) as any).data['rcfg:cfg-1:2']).toEqual({
+      routingConfigId: 'cfg-1',
       config: {},
     });
   });

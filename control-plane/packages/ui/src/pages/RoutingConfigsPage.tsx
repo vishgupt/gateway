@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { FileJson2, History, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useLoad } from '../lib/useLoad';
-import type { ConfigRecord, ConfigVersion } from '../lib/types';
+import type { RoutingConfigRecord, RoutingConfigVersion } from '../lib/types';
 import {
   Badge,
   Button,
@@ -23,12 +23,14 @@ import {
 } from '../components/ui';
 import { JsonEditor } from '../components/JsonEditor';
 
-export function ConfigsPage() {
-  const { data, error, loading, reload } = useLoad(() => api.configs.list());
+export function RoutingConfigsPage() {
+  const { data, error, loading, reload } = useLoad(() =>
+    api.routingConfigs.list()
+  );
   const [actionError, setActionError] = useState<string | null>(null);
   const [modal, setModal] = useState<{
     open: boolean;
-    editing: ConfigRecord | null;
+    editing: RoutingConfigRecord | null;
   }>({
     open: false,
     editing: null,
@@ -38,14 +40,16 @@ export function ConfigsPage() {
   const [isDefault, setIsDefault] = useState(false);
   const [configText, setConfigText] = useState('{}');
   const [saving, setSaving] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<ConfigRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<RoutingConfigRecord | null>(
+    null
+  );
   const [versions, setVersions] = useState<{
     open: boolean;
-    config: ConfigRecord | null;
-    items: ConfigVersion[];
+    config: RoutingConfigRecord | null;
+    items: RoutingConfigVersion[];
   }>({ open: false, config: null, items: [] });
 
-  const openModal = (editing: ConfigRecord | null) => {
+  const openModal = (editing: RoutingConfigRecord | null) => {
     setActionError(null);
     setModal({ open: true, editing });
     setSlug(editing?.slug ?? '');
@@ -69,19 +73,19 @@ export function ConfigsPage() {
         throw new Error('not object');
       }
     } catch {
-      setActionError('Config JSON must be a valid JSON object');
+      setActionError('Routing config JSON must be a valid JSON object');
       return;
     }
     setSaving(true);
     try {
       if (modal.editing) {
-        await api.configs.update(modal.editing.id, {
+        await api.routingConfigs.update(modal.editing.id, {
           name,
           config,
           is_default: isDefault,
         });
       } else {
-        await api.configs.create({
+        await api.routingConfigs.create({
           slug,
           name,
           config,
@@ -97,9 +101,9 @@ export function ConfigsPage() {
     }
   };
 
-  const openVersions = async (config: ConfigRecord) => {
+  const openVersions = async (config: RoutingConfigRecord) => {
     try {
-      const items = await api.configs.versions(config.id);
+      const items = await api.routingConfigs.versions(config.id);
       setVersions({ open: true, config, items });
     } catch (err: any) {
       setActionError(err?.message ?? 'Failed to load versions');
@@ -109,7 +113,7 @@ export function ConfigsPage() {
   const onDelete = async () => {
     if (!deleteTarget) return;
     try {
-      await api.configs.remove(deleteTarget.id);
+      await api.routingConfigs.remove(deleteTarget.id);
       setDeleteTarget(null);
       reload();
     } catch (err: any) {
@@ -121,13 +125,13 @@ export function ConfigsPage() {
   return (
     <div>
       <PageHeader
-        title="Configs"
-        description="Reusable routing configurations synced to the data plane."
+        title="Routing Configs"
+        description="Versioned routing configurations synced to the data plane."
         icon={<FileJson2 size={18} />}
         action={
           <Button onClick={() => openModal(null)}>
             <Plus size={15} />
-            New config
+            New routing config
           </Button>
         }
       />
@@ -137,12 +141,12 @@ export function ConfigsPage() {
       ) : !data?.length ? (
         <EmptyState
           icon={<FileJson2 size={20} />}
-          title="No configs yet"
-          description="Create a config to define provider routing and fallbacks."
+          title="No routing configs yet"
+          description="Create a routing config to define provider routing and fallbacks."
           action={
             <Button onClick={() => openModal(null)}>
               <Plus size={15} />
-              New config
+              New routing config
             </Button>
           }
         />
@@ -208,7 +212,9 @@ export function ConfigsPage() {
 
       {modal.open && (
         <Modal
-          title={modal.editing ? 'Edit config' : 'Create config'}
+          title={
+            modal.editing ? 'Edit routing config' : 'Create routing config'
+          }
           onClose={closeModal}
           size="lg"
           footer={
@@ -246,9 +252,9 @@ export function ConfigsPage() {
               label="Default config"
               description="Use this config when an API key has no default assigned."
             />
-            <Field label="Config JSON">
+            <Field label="Routing config JSON">
               <JsonEditor
-                ariaLabel="Config JSON"
+                ariaLabel="Routing config JSON"
                 value={configText}
                 onChange={setConfigText}
                 rows={12}
@@ -293,8 +299,8 @@ export function ConfigsPage() {
 
       {deleteTarget && (
         <ConfirmDialog
-          title="Delete config"
-          message={`Delete config ${deleteTarget.slug}?`}
+          title="Delete routing config"
+          message={`Delete routing config ${deleteTarget.slug}?`}
           confirmLabel="Delete"
           danger
           onConfirm={onDelete}
