@@ -1,7 +1,7 @@
 import {
   ArtifactStore,
   ArtifactType,
-  WorkspaceManifest,
+  SignedManifest,
   WorkspaceSnapshot,
   compileGatewaySettingsFromSnapshot,
   compileKeyFromSnapshot,
@@ -16,18 +16,29 @@ export async function getManifestWithFallback(
   query: Query,
   workspaceId: string,
   version: number
-): Promise<WorkspaceManifest | null> {
+): Promise<SignedManifest | null> {
   const cached = await store.getManifest(workspaceId, version);
   if (cached) return cached;
   const res = await query(
-    `SELECT manifest FROM workspace_deployments
+    `SELECT manifest, manifest_key_id, manifest_signature
+     FROM workspace_deployments
      WHERE workspace_id = $1 AND version = $2 AND manifest IS NOT NULL`,
     [workspaceId, version]
   );
-  const manifest = res.rows[0]?.manifest ?? null;
-  if (!manifest) return null;
-  await store.putManifest(workspaceId, version, manifest);
-  return manifest;
+  const row = res.rows[0];
+  if (!row?.manifest || !row.manifest_key_id || !row.manifest_signature) {
+    return null;
+  }
+  const signed: SignedManifest = {
+    manifest: row.manifest,
+    signature: {
+      alg: 'ed25519',
+      keyId: row.manifest_key_id,
+      value: row.manifest_signature,
+    },
+  };
+  await store.putManifest(workspaceId, version, signed);
+  return signed;
 }
 
 async function getDeploymentSnapshot(

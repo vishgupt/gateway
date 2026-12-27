@@ -1,5 +1,9 @@
 import { Hono } from 'hono';
-import { ArtifactStore, artifactRefId } from '@gateway/control-schema';
+import {
+  ArtifactStore,
+  artifactRefId,
+  syncReportSchema,
+} from '@gateway/control-schema';
 import { resolveBootstrap } from './bootstrap';
 import {
   getArtifactWithFallback,
@@ -85,6 +89,55 @@ export function createConfigServiceApp(deps: ConfigServiceDeps): Hono {
       data[artifactRefId(ref as any)] = artifact;
     }
     return c.json({ data });
+  });
+
+  app.post('/internal/sync/report', async (c) => {
+    if (!authorized(c)) return c.json({ error: 'unauthorized' }, 401);
+    const parsed = syncReportSchema.safeParse(
+      await c.req.json().catch(() => ({}))
+    );
+    if (!parsed.success) {
+      return c.json(
+        { error: 'invalid_input', issues: parsed.error.issues },
+        400
+      );
+    }
+    const { instanceId, protocolVersion, reports } = parsed.data;
+    await deps.pool.query(
+      `INSERT INTO data_plane_instances (id, protocol_version, last_seen_at)
+       VALUES ($1,$2,now())
+       ON CONFLICT (id) DO UPDATE SET
+         protocol_version = EXCLUDED.protocol_version,
+         last_seen_at = now()`,
+      [instanceId, protocolVersion]
+    );
+    for (const report of reports) {
+      const exists = await deps.pool.query(
+        'SELECT 1 FROM workspace_deployments WHERE workspace_id = $1 AND version = $2',
+        [report.workspaceId, report.version]
+      );
+      if (!exists.rows[0]) continue;
+      await deps.pool.query(
+        `INSERT INTO deployment_sync_acks
+           (workspace_id, version, instance_id, status, error,
+            manifest_sha256, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,now())
+         ON CONFLICT (workspace_id, version, instance_id) DO UPDATE SET
+           status = EXCLUDED.status,
+           error = EXCLUDED.error,
+           manifest_sha256 = EXCLUDED.manifest_sha256,
+           updated_at = now()`,
+        [
+          report.workspaceId,
+          report.version,
+          instanceId,
+          report.status,
+          report.error ?? null,
+          report.manifestSha256 ?? null,
+        ]
+      );
+    }
+    return c.body(null, 204);
   });
 
   return app;

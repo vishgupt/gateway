@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { ArtifactStore } from '@gateway/control-schema';
+import { ArtifactStore, SignedManifest } from '@gateway/control-schema';
 import {
   getArtifactWithFallback,
   getManifestWithFallback,
@@ -28,7 +28,7 @@ export async function resolveBootstrap(
       data: {
         workspaceId: string;
         version: number;
-        manifest: any;
+        signedManifest: SignedManifest;
         keyId?: string;
         artifacts: {
           key?: any;
@@ -47,16 +47,18 @@ export async function resolveBootstrap(
 
   if (input.apiKey) {
     const res = await deps.query(
-      `SELECT w.id AS workspace_id, d.version, k->>'id' AS key_id
-       FROM workspaces w
-       JOIN workspace_deployments d ON d.id = w.active_deployment_id
-       CROSS JOIN LATERAL jsonb_array_elements(d.source_snapshot->'api_keys') k
-       WHERE k->>'key_hash' = $1
-       LIMIT 1`,
+      `SELECT workspace_id, key_id, version, status, expires_at
+       FROM active_api_keys
+       WHERE key_hash = $1`,
       [hashKey(input.apiKey)]
     );
     const row = res.rows[0];
-    if (!row) return { status: 401, error: 'invalid_api_key' };
+    if (!row || row.status !== 'active') {
+      return { status: 401, error: 'invalid_api_key' };
+    }
+    if (row.expires_at && new Date(row.expires_at) < new Date()) {
+      return { status: 401, error: 'invalid_api_key' };
+    }
     workspaceId = row.workspace_id;
     version = Number(row.version);
     keyId = row.key_id;
@@ -64,15 +66,9 @@ export async function resolveBootstrap(
 
   if (input.routingConfigId) {
     const res = await deps.query(
-      `SELECT w.id AS workspace_id, d.version
-       FROM workspaces w
-       JOIN workspace_deployments d ON d.id = w.active_deployment_id
-       WHERE EXISTS (
-         SELECT 1
-         FROM jsonb_array_elements(d.source_snapshot->'routing_configs') rc
-         WHERE rc->>'id' = $1
-       )
-       LIMIT 1`,
+      `SELECT workspace_id, version
+       FROM active_routing_configs
+       WHERE routing_config_id = $1`,
       [input.routingConfigId]
     );
     const row = res.rows[0];
@@ -103,13 +99,14 @@ export async function resolveBootstrap(
     version = Number(res.rows[0].version);
   }
 
-  const manifest = await getManifestWithFallback(
+  const signedManifest = await getManifestWithFallback(
     deps.store,
     deps.query,
     workspaceId,
     version
   );
-  if (!manifest) return { status: 404, error: 'manifest_not_found' };
+  if (!signedManifest) return { status: 404, error: 'manifest_not_found' };
+  const manifest = signedManifest.manifest;
 
   const artifacts: {
     key?: any;
@@ -120,28 +117,22 @@ export async function resolveBootstrap(
   } = {};
 
   const keyArtifacts: Record<string, any> = {};
-  for (const [kid, kv] of Object.entries<any>(manifest.keys ?? {})) {
+  for (const [kid, descriptor] of Object.entries(manifest.keys ?? {})) {
     const artifact = await getArtifactWithFallback(
       deps.store,
       deps.query,
       workspaceId,
       'key',
       kid,
-      Number(kv)
+      Number((descriptor as any).version)
     );
     if (artifact) keyArtifacts[kid] = artifact;
   }
 
   if (keyId) {
-    const kv = manifest.keys[keyId];
-    if (kv !== undefined) {
-      artifacts.key = keyArtifacts[keyId];
-      if (!artifacts.key) {
-        return { status: 404, error: 'artifact_not_found' };
-      }
-      if (artifacts.key.status !== 'active') {
-        return { status: 401, error: 'invalid_api_key' };
-      }
+    artifacts.key = keyArtifacts[keyId];
+    if (!artifacts.key) {
+      return { status: 404, error: 'artifact_not_found' };
     }
   }
   if (Object.keys(keyArtifacts).length > 0) artifacts.keys = keyArtifacts;
@@ -149,43 +140,42 @@ export async function resolveBootstrap(
   const routingConfigId =
     input.routingConfigId ?? artifacts.key?.defaultRoutingConfigId ?? null;
   if (routingConfigId) {
-    const cv = manifest.routingConfigs[routingConfigId];
-    if (cv === undefined)
+    const descriptor = manifest.routingConfigs[routingConfigId];
+    if (descriptor === undefined) {
       return { status: 404, error: 'routing_config_not_found' };
+    }
     artifacts.routingConfig = await getArtifactWithFallback(
       deps.store,
       deps.query,
       workspaceId,
       'rcfg',
       routingConfigId,
-      cv
+      Number((descriptor as any).version)
     );
-    if (!artifacts.routingConfig)
+    if (!artifacts.routingConfig) {
       return { status: 404, error: 'artifact_not_found' };
+    }
   }
 
-  if (
-    manifest.gatewaySettings !== null &&
-    manifest.gatewaySettings !== undefined
-  ) {
+  if (manifest.gatewaySettings) {
     artifacts.gatewaySettings = await getArtifactWithFallback(
       deps.store,
       deps.query,
       workspaceId,
       'gs',
       workspaceId,
-      manifest.gatewaySettings
+      Number(manifest.gatewaySettings.version)
     );
   }
 
-  if (manifest.prices !== null && manifest.prices !== undefined) {
+  if (manifest.prices) {
     artifacts.prices = await getArtifactWithFallback(
       deps.store,
       deps.query,
       workspaceId,
       'price',
       workspaceId,
-      manifest.prices
+      Number(manifest.prices.version)
     );
   }
 
@@ -194,7 +184,7 @@ export async function resolveBootstrap(
     data: {
       workspaceId,
       version,
-      manifest,
+      signedManifest,
       ...(keyId ? { keyId } : {}),
       artifacts,
     },

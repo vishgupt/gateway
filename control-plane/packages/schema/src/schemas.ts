@@ -37,3 +37,20 @@ export const apiKeyUpdateSchema = z.object({
   status: z.enum(['active', 'revoked']).optional(),
   expires_at: z.string().datetime().nullable().optional(),
 });
+
+export const syncReportSchema = z.object({
+  instanceId: z.string().uuid(),
+  protocolVersion: z.literal(1),
+  reports: z
+    .array(
+      z.object({
+        workspaceId: z.string().uuid(),
+        version: z.number().int().nonnegative(),
+        manifestSha256: z.string().optional(),
+        status: z.enum(['applied', 'failed']),
+        error: z.string().optional().nullable(),
+        completedAt: z.string().optional(),
+      })
+    )
+    .max(500),
+});

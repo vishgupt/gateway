@@ -10,4 +10,6 @@ const rendered = template
   .replaceAll('${ADMIN_API_SERVICE_PORT}', String(config.controlPlane.port));
 
 writeFileSync('docker/ui/nginx.conf.generated', rendered);
-console.log('Generated docker/ui/nginx.conf.generated from docker/config/ui.yaml');
+console.log(
+  'Generated docker/ui/nginx.conf.generated from docker/config/ui.yaml'
+);

@@ -66,20 +66,30 @@ if (runtime === 'node' && process.env.REDIS_CONNECTION_STRING) {
 }
 
 if (runtime === 'node' && process.env.CONFIG_SERVICE_URL) {
-  import('./middlewares/configResolver/poller').then(
-    ({ startWorkspacePoller }) => {
-      import('./middlewares/configResolver').then(({ defaultSyncer }) => {
-        startWorkspacePoller({
-          syncer: defaultSyncer,
-          ctx: {
-            baseUrl: process.env.CONFIG_SERVICE_URL as string,
-            token: process.env.CONFIG_SERVICE_TOKEN,
-          },
-          intervalMs: Number(process.env.CONFIG_SYNC_POLL_MS || 45000),
+  Promise.all([
+    import('./middlewares/configResolver/protocol').then(
+      ({ loadPublicKeys }) => {
+        loadPublicKeys();
+      }
+    ),
+    import('./middlewares/configResolver/poller').then(
+      ({ startWorkspacePoller }) => {
+        import('./middlewares/configResolver').then(({ defaultSyncer }) => {
+          startWorkspacePoller({
+            syncer: defaultSyncer,
+            ctx: {
+              baseUrl: process.env.CONFIG_SERVICE_URL as string,
+              token: process.env.CONFIG_SERVICE_TOKEN,
+            },
+            intervalMs: Number(process.env.CONFIG_SYNC_POLL_MS || 45000),
+          });
         });
-      });
-    }
-  );
+      }
+    ),
+  ]).catch((err) => {
+    console.error(err?.message ?? err);
+    process.exit(1);
+  });
 }
 /**
  * Middleware that conditionally applies compression middleware based on the runtime.

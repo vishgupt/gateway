@@ -95,7 +95,7 @@ export function createConfigResolver(options: ResolverOptions = {}) {
             status as any
           );
         }
-        await syncer.seedFromBootstrap(boot.data, keyHash);
+        await syncer.seedFromBootstrap(boot.data, keyHash, ctx);
         workspaceId = boot.data.workspaceId;
         if (boot.data.keyId) {
           keyInfo = { workspaceId, keyId: boot.data.keyId };
@@ -105,7 +105,6 @@ export function createConfigResolver(options: ResolverOptions = {}) {
         return c.json({ status: 'failure', error: 'workspace_not_found' }, 404);
       }
 
-      await syncer.ensureFresh(workspaceId, ctx);
       const snapshot = syncer.getSnapshot(workspaceId);
       if (!snapshot) {
         return c.json({ status: 'failure', error: 'manifest_not_found' }, 503);
@@ -113,11 +112,13 @@ export function createConfigResolver(options: ResolverOptions = {}) {
 
       let keyArtifact: any = null;
       if (keyInfo?.keyId) {
-        const kv = snapshot.manifest.keys[keyInfo.keyId];
-        if (kv === undefined) {
+        const descriptor = snapshot.manifest.keys[keyInfo.keyId];
+        if (descriptor === undefined) {
           return c.json({ status: 'failure', error: 'invalid_api_key' }, 401);
         }
-        keyArtifact = await store.get(artifactKey('key', keyInfo.keyId, kv));
+        keyArtifact = await store.get(
+          artifactKey('key', keyInfo.keyId, descriptor.version)
+        );
         if (!keyArtifact || keyArtifact.status !== 'active') {
           return c.json({ status: 'failure', error: 'invalid_api_key' }, 401);
         }
@@ -137,27 +138,29 @@ export function createConfigResolver(options: ResolverOptions = {}) {
       if (!resolvedRoutingConfigId) {
         return c.json({ status: 'failure', error: 'no_routing_config' }, 404);
       }
-      const cv = snapshot.manifest.routingConfigs[resolvedRoutingConfigId];
-      if (cv === undefined) {
+      const configDescriptor =
+        snapshot.manifest.routingConfigs[resolvedRoutingConfigId];
+      if (configDescriptor === undefined) {
         return c.json(
           { status: 'failure', error: 'routing_config_not_found' },
           404
         );
       }
       const routingConfigArtifact = await store.get(
-        artifactKey('rcfg', resolvedRoutingConfigId, cv)
+        artifactKey('rcfg', resolvedRoutingConfigId, configDescriptor.version)
       );
       if (!routingConfigArtifact) {
         return c.json({ status: 'failure', error: 'artifact_not_found' }, 503);
       }
 
       let settingsArtifact: any = null;
-      if (
-        snapshot.manifest.gatewaySettings !== null &&
-        snapshot.manifest.gatewaySettings !== undefined
-      ) {
+      if (snapshot.manifest.gatewaySettings) {
         settingsArtifact = await store.get(
-          artifactKey('gs', workspaceId, snapshot.manifest.gatewaySettings)
+          artifactKey(
+            'gs',
+            workspaceId,
+            snapshot.manifest.gatewaySettings.version
+          )
         );
       }
       const gatewaySettings = settingsArtifact?.gatewaySettings ?? {};
@@ -170,12 +173,9 @@ export function createConfigResolver(options: ResolverOptions = {}) {
       }
 
       let prices: any[] = [];
-      if (
-        snapshot.manifest.prices !== null &&
-        snapshot.manifest.prices !== undefined
-      ) {
+      if (snapshot.manifest.prices) {
         const priceArtifact = await store.get(
-          artifactKey('price', workspaceId, snapshot.manifest.prices)
+          artifactKey('price', workspaceId, snapshot.manifest.prices.version)
         );
         prices = priceArtifact?.prices ?? [];
       }

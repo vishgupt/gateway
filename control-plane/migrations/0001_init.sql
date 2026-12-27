@@ -84,6 +84,9 @@ CREATE TABLE workspace_deployments (
   error TEXT,
   source_snapshot JSONB NOT NULL,
   manifest JSONB,
+  manifest_sha256 TEXT,
+  manifest_signature TEXT,
+  manifest_key_id TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   activated_at TIMESTAMPTZ,
   UNIQUE (workspace_id, version)
@@ -96,6 +99,51 @@ ALTER TABLE workspaces
   ADD CONSTRAINT fk_workspaces_active_deployment
   FOREIGN KEY (active_deployment_id) REFERENCES workspace_deployments(id)
   ON DELETE SET NULL;
+
+CREATE TABLE active_api_keys (
+  key_hash TEXT PRIMARY KEY,
+  workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  key_id UUID NOT NULL,
+  version BIGINT NOT NULL,
+  status TEXT NOT NULL,
+  expires_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX active_api_keys_workspace_idx ON active_api_keys (workspace_id);
+
+CREATE TABLE active_routing_configs (
+  routing_config_id UUID PRIMARY KEY,
+  workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  version BIGINT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX active_routing_configs_workspace_idx
+  ON active_routing_configs (workspace_id);
+
+CREATE TABLE data_plane_instances (
+  id UUID PRIMARY KEY,
+  protocol_version INTEGER NOT NULL,
+  first_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE deployment_sync_acks (
+  workspace_id UUID NOT NULL,
+  version BIGINT NOT NULL,
+  instance_id UUID NOT NULL REFERENCES data_plane_instances(id) ON DELETE CASCADE,
+  status TEXT NOT NULL,
+  error TEXT,
+  manifest_sha256 TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (workspace_id, version, instance_id),
+  FOREIGN KEY (workspace_id, version)
+    REFERENCES workspace_deployments(workspace_id, version) ON DELETE CASCADE
+);
+
+CREATE INDEX deployment_sync_acks_deployment_idx
+  ON deployment_sync_acks (workspace_id, version);
 
 CREATE TABLE policies (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

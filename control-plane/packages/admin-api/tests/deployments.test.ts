@@ -7,6 +7,7 @@ import { createAdminApp } from '../src/app';
 import { signAdminToken } from '../src/auth';
 import { hashApiKey } from '../src/repositories/apiKeys';
 import { createTestDb, truncateAll } from './helpers/db';
+import { setupTestSigningEnv } from '../../../../tests/helpers/signing';
 
 const DB_URL = process.env.TEST_DATABASE_URL;
 
@@ -21,6 +22,7 @@ describe('workspace deployments', () => {
   beforeAll(async () => {
     process.env.ADMIN_JWT_SECRET = 'test-secret';
     process.env.CONTROL_PLANE_ENCRYPTION_KEY = 'test-key';
+    setupTestSigningEnv();
     if (!DB_URL) return;
     pool = new Pool({ connectionString: DB_URL });
     store = createArtifactStore(createMemoryKeyValue());
@@ -213,8 +215,9 @@ describe('workspace deployments', () => {
 
     const manifest = await store.getManifest(wsId, 1);
     expect(manifest).not.toBeNull();
-    expect(manifest?.routingConfigs[cfg.id]).toBe(1);
-    expect(manifest?.keys[key.id]).toBe(1);
+    expect(manifest?.signature.keyId).toBe('test-key');
+    expect(manifest?.manifest.routingConfigs[cfg.id].version).toBe(1);
+    expect(manifest?.manifest.keys[key.id].version).toBe(1);
 
     const rcfg = await store.getArtifact('rcfg', cfg.id, 1);
     expect(rcfg.config.provider).toBe('openai');
@@ -246,6 +249,19 @@ describe('workspace deployments', () => {
 
     const keyArtifact = await store.getArtifact('key', key.id, 1);
     expect(keyArtifact.keyHash).toBe(hashApiKey(key.key));
+    expect(manifest?.manifest.protocolVersion).toBe(1);
+    expect(manifest?.manifest.routingConfigs[cfg.id].sha256).toHaveLength(64);
+    const activeKeys = await pool.query(
+      'SELECT * FROM active_api_keys WHERE workspace_id = $1',
+      [wsId]
+    );
+    expect(activeKeys.rows.length).toBe(1);
+    expect(activeKeys.rows[0].key_id).toBe(key.id);
+    const activeConfigs = await pool.query(
+      'SELECT * FROM active_routing_configs WHERE workspace_id = $1',
+      [wsId]
+    );
+    expect(activeConfigs.rows.length).toBe(1);
     expect(keyArtifact.defaultRoutingConfigId).toBe(cfg.id);
     expect(keyArtifact.policies.rules[0]).toMatchObject({
       scope: 'workspace',

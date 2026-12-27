@@ -25,22 +25,35 @@ export async function collectWorkspaceArtifactKeys(
     const version = Number(row.version);
     keys.add(manifestRedisKey(wsId, version));
     const manifest: any = row.manifest ?? {};
-    for (const [id, artifactVersion] of Object.entries(
+    for (const [id, descriptor] of Object.entries(
       manifest.routingConfigs ?? {}
     )) {
-      keys.add(artifactRedisKey('rcfg', id, Number(artifactVersion)));
+      keys.add(
+        artifactRedisKey('rcfg', id, Number((descriptor as any).version))
+      );
     }
-    for (const [id, artifactVersion] of Object.entries(manifest.keys ?? {})) {
-      keys.add(artifactRedisKey('key', id, Number(artifactVersion)));
+    for (const [id, descriptor] of Object.entries(manifest.keys ?? {})) {
+      keys.add(
+        artifactRedisKey('key', id, Number((descriptor as any).version))
+      );
     }
-    if (
-      manifest.gatewaySettings !== null &&
-      manifest.gatewaySettings !== undefined
-    ) {
-      keys.add(artifactRedisKey('gs', wsId, Number(manifest.gatewaySettings)));
+    if (manifest.gatewaySettings) {
+      keys.add(
+        artifactRedisKey(
+          'gs',
+          wsId,
+          Number((manifest.gatewaySettings as any).version)
+        )
+      );
     }
-    if (manifest.prices !== null && manifest.prices !== undefined) {
-      keys.add(artifactRedisKey('price', wsId, Number(manifest.prices)));
+    if (manifest.prices) {
+      keys.add(
+        artifactRedisKey(
+          'price',
+          wsId,
+          Number((manifest.prices as any).version)
+        )
+      );
     }
   }
   return Array.from(keys);

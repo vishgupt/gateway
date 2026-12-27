@@ -1,10 +1,10 @@
 import {
   ArtifactType,
-  WorkspaceManifest,
   artifactRedisKey,
   deploymentRedisKey,
   manifestRedisKey,
 } from './artifacts';
+import type { SignedManifest } from './signing';
 
 export interface KeyValueClient {
   get(key: string): Promise<string | null>;
@@ -28,12 +28,12 @@ export interface ArtifactStore {
   putManifest(
     workspaceId: string,
     version: number,
-    manifest: WorkspaceManifest
+    manifest: SignedManifest
   ): Promise<void>;
   getManifest(
     workspaceId: string,
     version: number
-  ): Promise<WorkspaceManifest | null>;
+  ): Promise<SignedManifest | null>;
   setDeploymentVersion(workspaceId: string, version: number): Promise<void>;
   getDeploymentVersion(workspaceId: string): Promise<number | null>;
   delete(...keys: string[]): Promise<void>;

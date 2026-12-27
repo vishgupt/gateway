@@ -10,6 +10,7 @@ import { createRoutingConfigRepo } from '../src/repositories/routingConfigs';
 import { createApiKeyRepo } from '../src/repositories/apiKeys';
 import { deployWorkspace } from '../src/deployments';
 import { createTestDb, truncateAll } from './helpers/db';
+import { setupTestSigningEnv } from '../../../../tests/helpers/signing';
 
 const DB_URL = process.env.TEST_DATABASE_URL;
 
@@ -18,6 +19,7 @@ describe('tenant repositories', () => {
 
   beforeAll(async () => {
     process.env.CONTROL_PLANE_ENCRYPTION_KEY = 'test-key';
+    setupTestSigningEnv();
     if (!DB_URL) return;
     pool = new Pool({ connectionString: DB_URL });
     const client = await createTestDb();

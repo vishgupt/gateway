@@ -1,10 +1,17 @@
 import {
   ArtifactStore,
+  SignedManifest,
+  WorkspaceManifest,
   WorkspaceSnapshot,
+  canonicalJson,
   compileGatewaySettingsFromSnapshot,
   compileKeyFromSnapshot,
   compilePriceFromSnapshot,
   compileRoutingConfigFromSnapshot,
+  loadManifestSigningKey,
+  manifestSha256,
+  sha256Hex,
+  signManifest,
 } from '@gateway/control-schema';
 
 export interface DeploymentDeps {
@@ -24,6 +31,8 @@ export interface DeploymentSummary {
   error: string | null;
   createdAt: string;
   activatedAt: string | null;
+  syncApplied: number;
+  syncFailed: number;
 }
 
 function toSummary(row: any): DeploymentSummary {
@@ -36,6 +45,8 @@ function toSummary(row: any): DeploymentSummary {
     error: row.error ?? null,
     createdAt: row.created_at,
     activatedAt: row.activated_at ?? null,
+    syncApplied: Number(row.applied_count ?? 0),
+    syncFailed: Number(row.failed_count ?? 0),
   };
 }
 
@@ -105,10 +116,17 @@ export async function listDeployments(
   workspaceId: string
 ): Promise<DeploymentSummary[]> {
   const res = await pool.query(
-    `SELECT id, version, status, draft_revision, note, error, created_at, activated_at
-     FROM workspace_deployments
-     WHERE workspace_id = $1
-     ORDER BY version DESC`,
+    `SELECT d.id, d.version, d.status, d.draft_revision, d.note, d.error,
+            d.created_at, d.activated_at,
+            (SELECT COUNT(*)::int FROM deployment_sync_acks a
+             WHERE a.workspace_id = d.workspace_id AND a.version = d.version
+               AND a.status = 'applied') AS applied_count,
+            (SELECT COUNT(*)::int FROM deployment_sync_acks a
+             WHERE a.workspace_id = d.workspace_id AND a.version = d.version
+               AND a.status = 'failed') AS failed_count
+     FROM workspace_deployments d
+     WHERE d.workspace_id = $1
+     ORDER BY d.version DESC`,
     [workspaceId]
   );
   return res.rows.map(toSummary);
@@ -125,7 +143,13 @@ export async function getDeploymentStatus(
   const res = await pool.query(
     `SELECT w.draft_revision AS workspace_draft_revision,
             d.id, d.version, d.status, d.draft_revision, d.note, d.error,
-            d.created_at, d.activated_at
+            d.created_at, d.activated_at,
+            (SELECT COUNT(*)::int FROM deployment_sync_acks a
+             WHERE a.workspace_id = d.workspace_id AND a.version = d.version
+               AND a.status = 'applied') AS applied_count,
+            (SELECT COUNT(*)::int FROM deployment_sync_acks a
+             WHERE a.workspace_id = d.workspace_id AND a.version = d.version
+               AND a.status = 'failed') AS failed_count
      FROM workspaces w
      LEFT JOIN workspace_deployments d ON d.id = w.active_deployment_id
      WHERE w.id = $1`,
@@ -159,6 +183,16 @@ export async function deployWorkspace(
 ): Promise<DeployResult> {
   if (!deps.store) {
     return { ok: false, status: 503, error: 'artifact_store_unavailable' };
+  }
+  let signing;
+  try {
+    signing = loadManifestSigningKey();
+  } catch (err: any) {
+    return {
+      ok: false,
+      status: 503,
+      error: err?.message ?? 'manifest_signing_unavailable',
+    };
   }
   const client = await deps.pool.connect();
   let deploymentId: string;
@@ -225,13 +259,27 @@ export async function deployWorkspace(
   }
 
   try {
-    const manifest: any = {
+    const storeArtifact = async (
+      type: 'rcfg' | 'key' | 'gs' | 'price',
+      id: string,
+      artifact: any
+    ) => {
+      const descriptor = {
+        version,
+        sha256: sha256Hex(canonicalJson(artifact)),
+      };
+      await deps.store!.putArtifact(type, id, version, artifact);
+      return descriptor;
+    };
+
+    const manifest: WorkspaceManifest = {
+      protocolVersion: 1,
       workspaceId,
       version,
       routingConfigs: {},
       keys: {},
-      gatewaySettings: version,
-      prices: version,
+      gatewaySettings: { version, sha256: '' },
+      prices: { version, sha256: '' },
     };
     for (const cfg of snapshot.routing_configs) {
       const artifact = await compileRoutingConfigFromSnapshot(
@@ -240,28 +288,31 @@ export async function deployWorkspace(
         version
       );
       if (!artifact) throw new Error(`routing_config_not_found:${cfg.id}`);
-      await deps.store.putArtifact('rcfg', cfg.id, version, artifact);
-      manifest.routingConfigs[cfg.id] = version;
+      manifest.routingConfigs[cfg.id] = await storeArtifact(
+        'rcfg',
+        cfg.id,
+        artifact
+      );
     }
     for (const key of snapshot.api_keys) {
       const artifact = compileKeyFromSnapshot(snapshot, key.id, version);
       if (!artifact) throw new Error(`api_key_not_found:${key.id}`);
-      await deps.store.putArtifact('key', key.id, version, artifact);
-      manifest.keys[key.id] = version;
+      manifest.keys[key.id] = await storeArtifact('key', key.id, artifact);
     }
-    await deps.store.putArtifact(
+    manifest.gatewaySettings = await storeArtifact(
       'gs',
       workspaceId,
-      version,
       compileGatewaySettingsFromSnapshot(snapshot, version)
     );
-    await deps.store.putArtifact(
+    manifest.prices = await storeArtifact(
       'price',
       workspaceId,
-      version,
       compilePriceFromSnapshot(snapshot, version)
     );
-    await deps.store.putManifest(workspaceId, version, manifest);
+    const signature = signManifest(manifest, signing);
+    const signedManifest: SignedManifest = { manifest, signature };
+    const hash = manifestSha256(manifest);
+    await deps.store.putManifest(workspaceId, version, signedManifest);
 
     const activateClient = await deps.pool.connect();
     let activatedRow: any;
@@ -276,10 +327,19 @@ export async function deployWorkspace(
       const updated = await activateClient.query(
         `UPDATE workspace_deployments
          SET status = 'active', manifest = $3::jsonb,
+             manifest_sha256 = $4, manifest_signature = $5,
+             manifest_key_id = $6,
              activated_at = now(), error = NULL
          WHERE id = $2 AND workspace_id = $1
          RETURNING *`,
-        [workspaceId, deploymentId, JSON.stringify(manifest)]
+        [
+          workspaceId,
+          deploymentId,
+          JSON.stringify(manifest),
+          hash,
+          signature.value,
+          signature.keyId,
+        ]
       );
       activatedRow = updated.rows[0];
       await activateClient.query(
@@ -288,6 +348,37 @@ export async function deployWorkspace(
          WHERE id = $1`,
         [workspaceId, deploymentId]
       );
+      await activateClient.query(
+        'DELETE FROM active_api_keys WHERE workspace_id = $1',
+        [workspaceId]
+      );
+      await activateClient.query(
+        'DELETE FROM active_routing_configs WHERE workspace_id = $1',
+        [workspaceId]
+      );
+      for (const key of snapshot.api_keys) {
+        await activateClient.query(
+          `INSERT INTO active_api_keys
+             (key_hash, workspace_id, key_id, version, status, expires_at)
+           VALUES ($1,$2,$3,$4,$5,$6)`,
+          [
+            key.key_hash,
+            workspaceId,
+            key.id,
+            version,
+            key.status ?? 'active',
+            key.expires_at ?? null,
+          ]
+        );
+      }
+      for (const cfg of snapshot.routing_configs) {
+        await activateClient.query(
+          `INSERT INTO active_routing_configs
+             (routing_config_id, workspace_id, version)
+           VALUES ($1,$2,$3)`,
+          [cfg.id, workspaceId, version]
+        );
+      }
       await activateClient.query('COMMIT');
     } catch (err) {
       await activateClient.query('ROLLBACK').catch(() => {});

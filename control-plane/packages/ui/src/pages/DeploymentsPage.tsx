@@ -100,6 +100,7 @@ export function DeploymentsPage() {
                 <tr>
                   <Th>Version</Th>
                   <Th>Status</Th>
+                  <Th>Sync</Th>
                   <Th>Note</Th>
                   <Th>Draft rev</Th>
                   <Th>Created</Th>
@@ -114,6 +115,15 @@ export function DeploymentsPage() {
                     </Td>
                     <Td>
                       <Badge tone={tone(d.status)}>{d.status}</Badge>
+                    </Td>
+                    <Td className="text-xs text-slate-600">
+                      {d.syncApplied ?? 0} applied
+                      {d.syncFailed ? (
+                        <span className="text-red-600">
+                          {' '}
+                          · {d.syncFailed} failed
+                        </span>
+                      ) : null}
                     </Td>
                     <Td className="text-slate-600">
                       {d.note ?? '—'}

@@ -1,10 +1,14 @@
 import { serve } from '@hono/node-server';
 import { Pool } from 'pg';
 import Redis from 'ioredis';
-import { createArtifactStore } from '@gateway/control-schema';
+import {
+  createArtifactStore,
+  loadManifestSigningKey,
+} from '@gateway/control-schema';
 import { createAdminApp } from './app';
 
 async function main() {
+  loadManifestSigningKey();
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
   const redisUrl = process.env.REDIS_URL;
   if (!redisUrl) throw new Error('REDIS_URL is required');

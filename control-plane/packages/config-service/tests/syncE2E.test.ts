@@ -9,6 +9,7 @@ import { createRoutingConfigRepo } from '../../admin-api/src/repositories/routin
 import { createApiKeyRepo } from '../../admin-api/src/repositories/apiKeys';
 import { deployWorkspace } from '../../admin-api/src/deployments';
 import { createTestDb, truncateAll } from '../../admin-api/tests/helpers/db';
+import { setupTestSigningEnv } from '../../../../tests/helpers/signing';
 
 const DB_URL = process.env.TEST_DATABASE_URL;
 
@@ -18,6 +19,7 @@ describe('config sync end-to-end', () => {
 
   beforeAll(async () => {
     process.env.CONTROL_PLANE_ENCRYPTION_KEY = 'test-key';
+    setupTestSigningEnv();
     if (!DB_URL) return;
     pool = new Pool({ connectionString: DB_URL });
     const client = await createTestDb();
@@ -92,8 +94,9 @@ describe('config sync end-to-end', () => {
     const manifestRes = await app.request(`/internal/manifests/${wsId}/2`, {
       headers: authHeaders,
     });
-    const manifest = ((await manifestRes.json()) as any).data;
-    expect(manifest.routingConfigs[config.id]).toBe(2);
+    const signedManifest = ((await manifestRes.json()) as any).data;
+    expect(signedManifest.signature.keyId).toBe('test-key');
+    expect(signedManifest.manifest.routingConfigs[config.id].version).toBe(2);
 
     const batch = await app.request('/internal/artifacts/batch', {
       method: 'POST',

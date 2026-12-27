@@ -60,13 +60,19 @@ export interface PriceArtifact {
   }>;
 }
 
+export interface ManifestArtifactDescriptor {
+  version: number;
+  sha256: string;
+}
+
 export interface WorkspaceManifest {
+  protocolVersion: 1;
   workspaceId: string;
   version: number;
-  routingConfigs: Record<string, number>;
-  keys: Record<string, number>;
-  gatewaySettings: number | null;
-  prices: number | null;
+  routingConfigs: Record<string, ManifestArtifactDescriptor>;
+  keys: Record<string, ManifestArtifactDescriptor>;
+  gatewaySettings: ManifestArtifactDescriptor;
+  prices: ManifestArtifactDescriptor;
 }
 
 export function artifactRedisKey(

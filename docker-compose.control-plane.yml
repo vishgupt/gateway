@@ -51,6 +51,7 @@ services:
       ADMIN_ORG_ID: ${ADMIN_ORG_ID:-}
       ADMIN_WORKSPACE_ID: ${ADMIN_WORKSPACE_ID:-}
       ADMIN_ROLE: ${ADMIN_ROLE:-org_admin}
+      MANIFEST_SIGNING_PRIVATE_KEY: ${MANIFEST_SIGNING_PRIVATE_KEY}
     ports:
       - '${CONTROL_PLANE_HOST}:${CONTROL_PLANE_PORT}:${CONTROL_PLANE_PORT}'
     depends_on:
@@ -68,6 +69,7 @@ services:
     environment:
       CONFIG_SERVICE_TOKEN: ${CONFIG_SERVICE_TOKEN:-dev-config-service-token}
       CONTROL_PLANE_ENCRYPTION_KEY: ${CONTROL_PLANE_ENCRYPTION_KEY:-dev-encryption-key}
+      MANIFEST_SIGNING_PRIVATE_KEY: ${MANIFEST_SIGNING_PRIVATE_KEY}
     expose:
       - '${CONFIG_SERVICE_PORT}'
     depends_on:
@@ -93,6 +95,7 @@ services:
       dockerfile: Dockerfile.dataplane
     environment:
       CONFIG_SERVICE_TOKEN: ${CONFIG_SERVICE_TOKEN:-dev-config-service-token}
+      MANIFEST_PUBLIC_KEYS: ${MANIFEST_PUBLIC_KEYS}
     ports:
       - '${DATA_PLANE_HOST}:${DATA_PLANE_PORT}:${DATA_PLANE_PORT}'
     depends_on:

@@ -16,6 +16,31 @@ if (controlPlane.configSyncPollMs !== undefined) {
 }
 if (config.redis?.url) env.REDIS_CONNECTION_STRING = config.redis.url;
 
+const verification = controlPlane.manifestVerification;
+if (verification) {
+  if (verification.publicKeys) {
+    env.MANIFEST_PUBLIC_KEYS = JSON.stringify(verification.publicKeys);
+  } else if (
+    verification.publicKeysEnv &&
+    process.env[verification.publicKeysEnv]
+  ) {
+    env.MANIFEST_PUBLIC_KEYS = process.env[verification.publicKeysEnv];
+  }
+  if (!env.MANIFEST_PUBLIC_KEYS) {
+    console.error('MANIFEST_PUBLIC_KEYS is required');
+    process.exit(1);
+  }
+  try {
+    const parsed = JSON.parse(env.MANIFEST_PUBLIC_KEYS);
+    if (!parsed || typeof parsed !== 'object' || !Object.keys(parsed).length) {
+      throw new Error('empty');
+    }
+  } catch {
+    console.error('MANIFEST_PUBLIC_KEYS must be a non-empty JSON object');
+    process.exit(1);
+  }
+}
+
 const port = config.port ?? 8787;
 const args = [
   'build/start-server.js',

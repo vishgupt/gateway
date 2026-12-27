@@ -14,6 +14,7 @@ import {
   createTestDb,
   truncateAll,
 } from '../../control-plane/packages/admin-api/tests/helpers/db';
+import { setupTestSigningEnv } from '../helpers/signing';
 
 const DB_URL = process.env.TEST_DATABASE_URL;
 
@@ -25,6 +26,7 @@ describe('config sync over HTTP', () => {
   beforeAll(async () => {
     if (!DB_URL) return;
     process.env.CONTROL_PLANE_ENCRYPTION_KEY = 'test-key';
+    setupTestSigningEnv();
     process.env.CONFIG_SERVICE_URL = 'http://cs.local';
     process.env.CONFIG_SERVICE_TOKEN = 'tok';
     pool = new Pool({ connectionString: DB_URL });
@@ -87,7 +89,8 @@ describe('config sync over HTTP', () => {
     };
 
     const gatewayApp = new Hono();
-    gatewayApp.use('/v1/*', createConfigResolver({ pollIntervalMs: 0 }));
+    const resolver = createConfigResolver({ pollIntervalMs: 0 });
+    gatewayApp.use('/v1/*', resolver);
     gatewayApp.post('/v1/test', (c) =>
       c.json({
         resolved: (c as any).get('resolvedConfig') ?? null,
@@ -108,6 +111,10 @@ describe('config sync over HTTP', () => {
       credentials: { api_key: 'sk-2' },
     });
     expect((await deployWorkspace({ pool, store }, wsId)).ok).toBe(true);
+    await resolver.syncer.pollDue({
+      baseUrl: 'http://cs.local',
+      token: 'tok',
+    });
 
     const second = await gatewayApp.request('/v1/test', {
       method: 'POST',

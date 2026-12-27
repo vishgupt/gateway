@@ -11,6 +11,7 @@ import { createPolicyRepo } from '../../admin-api/src/repositories/policies';
 import { createModelPriceRepo } from '../../admin-api/src/repositories/modelPrices';
 import { deployWorkspace } from '../../admin-api/src/deployments';
 import { createTestDb, truncateAll } from '../../admin-api/tests/helpers/db';
+import { setupTestSigningEnv } from '../../../../tests/helpers/signing';
 
 const DB_URL = process.env.TEST_DATABASE_URL;
 
@@ -20,6 +21,7 @@ describe('policies end-to-end', () => {
 
   beforeAll(async () => {
     process.env.CONTROL_PLANE_ENCRYPTION_KEY = 'test-key';
+    setupTestSigningEnv();
     if (!DB_URL) return;
     pool = new Pool({ connectionString: DB_URL });
     const client = await createTestDb();

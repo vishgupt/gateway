@@ -5,6 +5,8 @@ import {
 import { resolveBootstrap } from '../src/bootstrap';
 import { getManifestWithFallback } from '../src/artifactFallback';
 
+const desc = (version: number) => ({ version, sha256: 'x' });
+
 describe('config service postgres fallback', () => {
   beforeAll(() => {
     process.env.CONTROL_PLANE_ENCRYPTION_KEY = 'test-key';
@@ -13,12 +15,13 @@ describe('config service postgres fallback', () => {
   it('rebuilds manifest and artifacts from deployment snapshot when redis is empty', async () => {
     const store = createArtifactStore(createMemoryKeyValue());
     const manifest = {
+      protocolVersion: 1,
       workspaceId: 'ws-1',
       version: 2,
-      routingConfigs: { 'cfg-1': 2 },
-      keys: { 'key-1': 2 },
-      gatewaySettings: 2,
-      prices: 2,
+      routingConfigs: { 'cfg-1': desc(2) },
+      keys: { 'key-1': desc(2) },
+      gatewaySettings: desc(2),
+      prices: desc(2),
     };
     const snapshot = {
       workspace_id: 'ws-1',
@@ -80,16 +83,32 @@ describe('config service postgres fallback', () => {
       ],
     };
     const query = async (sql: string) => {
-      if (sql.includes("source_snapshot->'api_keys'")) {
+      if (sql.includes('FROM active_api_keys')) {
         return {
-          rows: [{ workspace_id: 'ws-1', version: 2, key_id: 'key-1' }],
+          rows: [
+            {
+              workspace_id: 'ws-1',
+              version: 2,
+              key_id: 'key-1',
+              status: 'active',
+              expires_at: null,
+            },
+          ],
         };
       }
       if (sql.includes('SELECT source_snapshot')) {
         return { rows: [{ source_snapshot: snapshot }] };
       }
       if (sql.includes('SELECT manifest')) {
-        return { rows: [{ manifest }] };
+        return {
+          rows: [
+            {
+              manifest,
+              manifest_key_id: 'test-key',
+              manifest_signature: 'sig',
+            },
+          ],
+        };
       }
       return { rows: [] };
     };
@@ -112,16 +131,29 @@ describe('config service postgres fallback', () => {
   it('caches manifest fallback and returns null when missing', async () => {
     const store = createArtifactStore(createMemoryKeyValue());
     const manifest = {
+      protocolVersion: 1,
       workspaceId: 'ws-9',
       version: 1,
       routingConfigs: {},
       keys: {},
-      gatewaySettings: null,
-      prices: null,
+      gatewaySettings: desc(1),
+      prices: desc(1),
     };
-    const query = async () => ({ rows: [{ manifest }] });
+    const query = async () => ({
+      rows: [
+        {
+          manifest,
+          manifest_key_id: 'test-key',
+          manifest_signature: 'sig',
+        },
+      ],
+    });
+    const expected = {
+      manifest,
+      signature: { alg: 'ed25519', keyId: 'test-key', value: 'sig' },
+    };
     expect(await getManifestWithFallback(store, query, 'ws-9', 1)).toEqual(
-      manifest
+      expected
     );
     expect(await store.getManifest('ws-9', 1)).not.toBeNull();
     expect(

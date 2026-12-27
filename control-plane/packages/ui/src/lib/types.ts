@@ -43,6 +43,8 @@ export interface DeploymentSummary {
   error: string | null;
   createdAt: string;
   activatedAt: string | null;
+  syncApplied: number;
+  syncFailed: number;
 }
 
 export interface DeploymentStatus {
