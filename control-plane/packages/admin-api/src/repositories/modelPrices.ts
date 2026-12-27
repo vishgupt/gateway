@@ -1,3 +1,5 @@
+import { withGlobalConfigTransaction } from './draftRevision';
+
 export interface ModelPriceRecord {
   id: string;
   provider: string;
@@ -41,24 +43,26 @@ export function createModelPriceRepo(pool: {
       input_cost_per_million: number;
       output_cost_per_million: number;
     }): Promise<ModelPriceRecord> {
-      const res = await pool.query(
-        `INSERT INTO model_prices
-           (provider, model, input_cost_per_million, output_cost_per_million)
-         VALUES ($1,$2,$3,$4)
-         ON CONFLICT (provider, model)
-         DO UPDATE SET
-           input_cost_per_million = EXCLUDED.input_cost_per_million,
-           output_cost_per_million = EXCLUDED.output_cost_per_million,
-           updated_at = now()
-         RETURNING *`,
-        [
-          input.provider,
-          input.model,
-          input.input_cost_per_million,
-          input.output_cost_per_million,
-        ]
-      );
-      return toRecord(res.rows[0]);
+      return withGlobalConfigTransaction(pool, async (client) => {
+        const res = await client.query(
+          `INSERT INTO model_prices
+             (provider, model, input_cost_per_million, output_cost_per_million)
+           VALUES ($1,$2,$3,$4)
+           ON CONFLICT (provider, model)
+           DO UPDATE SET
+             input_cost_per_million = EXCLUDED.input_cost_per_million,
+             output_cost_per_million = EXCLUDED.output_cost_per_million,
+             updated_at = now()
+           RETURNING *`,
+          [
+            input.provider,
+            input.model,
+            input.input_cost_per_million,
+            input.output_cost_per_million,
+          ]
+        );
+        return { changed: true, value: toRecord(res.rows[0]) };
+      });
     },
 
     async update(
@@ -70,32 +74,47 @@ export function createModelPriceRepo(pool: {
         output_cost_per_million?: number;
       }
     ): Promise<ModelPriceRecord | null> {
-      const existing = await this.get(id);
-      if (!existing) return null;
-      const res = await pool.query(
-        `UPDATE model_prices SET
-           provider = $2, model = $3,
-           input_cost_per_million = $4, output_cost_per_million = $5,
-           updated_at = now()
-         WHERE id = $1
-         RETURNING *`,
-        [
-          id,
-          input.provider ?? existing.provider,
-          input.model ?? existing.model,
-          input.input_cost_per_million ?? existing.input_cost_per_million,
-          input.output_cost_per_million ?? existing.output_cost_per_million,
-        ]
+      return withGlobalConfigTransaction<ModelPriceRecord | null>(
+        pool,
+        async (client) => {
+          const existingRes = await client.query(
+            'SELECT * FROM model_prices WHERE id = $1',
+            [id]
+          );
+          const existingRow = existingRes.rows[0];
+          if (!existingRow) {
+            return { changed: false, value: null };
+          }
+          const existing = toRecord(existingRow);
+          const res = await client.query(
+            `UPDATE model_prices SET
+               provider = $2, model = $3,
+               input_cost_per_million = $4, output_cost_per_million = $5,
+               updated_at = now()
+             WHERE id = $1
+             RETURNING *`,
+            [
+              id,
+              input.provider ?? existing.provider,
+              input.model ?? existing.model,
+              input.input_cost_per_million ?? existing.input_cost_per_million,
+              input.output_cost_per_million ?? existing.output_cost_per_million,
+            ]
+          );
+          return { changed: true, value: toRecord(res.rows[0]) };
+        }
       );
-      return res.rows[0] ? toRecord(res.rows[0]) : null;
     },
 
     async remove(id: string): Promise<boolean> {
-      const res = await pool.query(
-        'DELETE FROM model_prices WHERE id = $1 RETURNING id',
-        [id]
-      );
-      return res.rowCount > 0;
+      return withGlobalConfigTransaction(pool, async (client) => {
+        const res = await client.query(
+          'DELETE FROM model_prices WHERE id = $1 RETURNING id',
+          [id]
+        );
+        const changed = (res.rowCount ?? 0) > 0;
+        return { changed, value: changed };
+      });
     },
   };
 }

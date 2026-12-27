@@ -1,5 +1,5 @@
 import { randomBytes, createHash } from 'crypto';
-import { bumpDraftRevision } from './draftRevision';
+import { withWorkspaceDraft } from './draftRevision';
 
 export interface ApiKeyRecord {
   id: string;
@@ -35,26 +35,37 @@ function toRecord(row: any): ApiKeyRecord {
 
 export function createApiKeyRepo(pool: {
   query: (...a: any[]) => Promise<any>;
+  connect?: (...a: any[]) => Promise<any>;
 }) {
   return {
     async create(workspaceId: string, input: any) {
       const key = generateKey();
-      const res = await pool.query(
-        `INSERT INTO api_keys
-           (workspace_id, name, key_hash, key_prefix, scopes, default_routing_config_id, expires_at)
-         VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7) RETURNING *`,
-        [
-          workspaceId,
-          input.name,
-          hashApiKey(key),
-          key.slice(0, 8),
-          JSON.stringify(input.scopes ?? []),
-          input.default_routing_config_id ?? null,
-          input.expires_at ?? null,
-        ]
+      const result = await withWorkspaceDraft(
+        pool,
+        workspaceId,
+        async (client) => {
+          const res = await client.query(
+            `INSERT INTO api_keys
+               (workspace_id, name, key_hash, key_prefix, scopes, default_routing_config_id, expires_at)
+             VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7) RETURNING *`,
+            [
+              workspaceId,
+              input.name,
+              hashApiKey(key),
+              key.slice(0, 8),
+              JSON.stringify(input.scopes ?? []),
+              input.default_routing_config_id ?? null,
+              input.expires_at ?? null,
+            ]
+          );
+          return {
+            changed: true,
+            value: { record: toRecord(res.rows[0]), plaintextKey: key },
+          };
+        }
       );
-      await bumpDraftRevision(pool, workspaceId);
-      return { record: toRecord(res.rows[0]), plaintextKey: key };
+      if (!result) throw new Error('workspace_not_found');
+      return result;
     },
 
     async list(workspaceId: string): Promise<ApiKeyRecord[]> {
@@ -82,54 +93,71 @@ export function createApiKeyRepo(pool: {
     },
 
     async update(workspaceId: string, id: string, input: any) {
-      const res = await pool.query(
-        `UPDATE api_keys SET
-           name = COALESCE($3, name),
-           scopes = COALESCE($4::jsonb, scopes),
-           default_routing_config_id = CASE WHEN $5 THEN $6::uuid ELSE default_routing_config_id END,
-           status = COALESCE($7, status),
-           expires_at = CASE WHEN $8 THEN $9::timestamptz ELSE expires_at END,
-           updated_at = now()
-         WHERE workspace_id = $1 AND id = $2
-         RETURNING *`,
-        [
-          workspaceId,
-          id,
-          input.name ?? null,
-          input.scopes ? JSON.stringify(input.scopes) : null,
-          input.default_routing_config_id !== undefined,
-          input.default_routing_config_id ?? null,
-          input.status ?? null,
-          input.expires_at !== undefined,
-          input.expires_at ?? null,
-        ]
+      return withWorkspaceDraft<ApiKeyRecord | null>(
+        pool,
+        workspaceId,
+        async (client) => {
+          const res = await client.query(
+            `UPDATE api_keys SET
+               name = COALESCE($3, name),
+               scopes = COALESCE($4::jsonb, scopes),
+               default_routing_config_id = CASE WHEN $5 THEN $6::uuid ELSE default_routing_config_id END,
+               status = COALESCE($7, status),
+               expires_at = CASE WHEN $8 THEN $9::timestamptz ELSE expires_at END,
+               updated_at = now()
+             WHERE workspace_id = $1 AND id = $2
+             RETURNING *`,
+            [
+              workspaceId,
+              id,
+              input.name ?? null,
+              input.scopes ? JSON.stringify(input.scopes) : null,
+              input.default_routing_config_id !== undefined,
+              input.default_routing_config_id ?? null,
+              input.status ?? null,
+              input.expires_at !== undefined,
+              input.expires_at ?? null,
+            ]
+          );
+          if (!res.rows[0]) return { changed: false, value: null };
+          return { changed: true, value: toRecord(res.rows[0]) };
+        }
       );
-      if (res.rows[0]) {
-        await bumpDraftRevision(pool, workspaceId);
-        return toRecord(res.rows[0]);
-      }
-      return null;
     },
 
     async rotate(workspaceId: string, id: string) {
       const key = generateKey();
-      const res = await pool.query(
-        `UPDATE api_keys SET key_hash = $3, key_prefix = $4, updated_at = now()
-         WHERE workspace_id = $1 AND id = $2 RETURNING *`,
-        [workspaceId, id, hashApiKey(key), key.slice(0, 8)]
-      );
-      if (!res.rows[0]) return null;
-      await bumpDraftRevision(pool, workspaceId);
-      return { record: toRecord(res.rows[0]), plaintextKey: key };
+      return withWorkspaceDraft<{
+        record: ApiKeyRecord;
+        plaintextKey: string;
+      } | null>(pool, workspaceId, async (client) => {
+        const res = await client.query(
+          `UPDATE api_keys SET key_hash = $3, key_prefix = $4, updated_at = now()
+           WHERE workspace_id = $1 AND id = $2 RETURNING *`,
+          [workspaceId, id, hashApiKey(key), key.slice(0, 8)]
+        );
+        if (!res.rows[0]) return { changed: false, value: null };
+        return {
+          changed: true,
+          value: { record: toRecord(res.rows[0]), plaintextKey: key },
+        };
+      });
     },
 
     async remove(workspaceId: string, id: string): Promise<boolean> {
-      const res = await pool.query(
-        'DELETE FROM api_keys WHERE workspace_id = $1 AND id = $2 RETURNING id',
-        [workspaceId, id]
+      const result = await withWorkspaceDraft<boolean>(
+        pool,
+        workspaceId,
+        async (client) => {
+          const res = await client.query(
+            'DELETE FROM api_keys WHERE workspace_id = $1 AND id = $2 RETURNING id',
+            [workspaceId, id]
+          );
+          const changed = (res.rowCount ?? 0) > 0;
+          return { changed, value: changed };
+        }
       );
-      if (res.rowCount > 0) await bumpDraftRevision(pool, workspaceId);
-      return res.rowCount > 0;
+      return result ?? false;
     },
   };
 }

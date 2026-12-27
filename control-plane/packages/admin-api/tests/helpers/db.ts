@@ -17,6 +17,10 @@ export async function createTestDb(): Promise<Client> {
 
 export async function truncateAll(client: Client): Promise<void> {
   await client.query(
-    'TRUNCATE organizations, workspaces, providers, routing_configs, guardrails, api_keys, workspace_deployments, policies, model_prices RESTART IDENTITY CASCADE'
+    'TRUNCATE organizations, workspaces, providers, routing_configs, guardrails, api_keys, workspace_deployments, policies, model_prices, global_config_state RESTART IDENTITY CASCADE'
+  );
+  await client.query(
+    `INSERT INTO global_config_state (id) VALUES ('global')
+     ON CONFLICT (id) DO NOTHING`
   );
 }

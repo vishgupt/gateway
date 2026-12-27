@@ -24,6 +24,7 @@ describe('migrations', () => {
           'active_routing_configs',
           'data_plane_instances',
           'deployment_sync_acks',
+          'global_config_state',
         ])
       );
       for (const legacy of [
@@ -47,6 +48,7 @@ describe('migrations', () => {
         expect.arrayContaining([
           'draft_revision',
           'active_deployment_id',
+          'desired_deployment_id',
           'gateway_settings',
         ])
       );
@@ -70,8 +72,8 @@ describe('migrations', () => {
       const orgCols = await client.query(
         "SELECT column_name FROM information_schema.columns WHERE table_name = 'organizations'"
       );
-      expect(orgCols.rows.map((r) => r.column_name)).toContain(
-        'gateway_settings'
+      expect(orgCols.rows.map((r) => r.column_name)).toEqual(
+        expect.arrayContaining(['gateway_settings', 'config_revision'])
       );
 
       const priceCols = await client.query(

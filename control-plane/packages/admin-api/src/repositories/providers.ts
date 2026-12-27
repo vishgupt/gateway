@@ -1,5 +1,5 @@
 import { encryptJson, decryptJson } from '@gateway/control-schema';
-import { bumpDraftRevision } from './draftRevision';
+import { withWorkspaceDraft } from './draftRevision';
 
 export interface ProviderRecord {
   id: string;
@@ -25,25 +25,33 @@ function toRecord(row: any): ProviderRecord {
 
 export function createProviderRepo(pool: {
   query: (...a: any[]) => Promise<any>;
+  connect?: (...a: any[]) => Promise<any>;
 }) {
   return {
     async create(workspaceId: string, input: any): Promise<ProviderRecord> {
-      const res = await pool.query(
-        `INSERT INTO providers
-           (workspace_id, slug, provider_type, credentials_ciphertext, model_access, status)
-         VALUES ($1,$2,$3,$4,$5,$6)
-         RETURNING *`,
-        [
-          workspaceId,
-          input.slug,
-          input.provider_type,
-          encryptJson(input.credentials ?? {}),
-          input.model_access ?? {},
-          input.status ?? 'active',
-        ]
+      const result = await withWorkspaceDraft<ProviderRecord>(
+        pool,
+        workspaceId,
+        async (client) => {
+          const res = await client.query(
+            `INSERT INTO providers
+               (workspace_id, slug, provider_type, credentials_ciphertext, model_access, status)
+             VALUES ($1,$2,$3,$4,$5,$6)
+             RETURNING *`,
+            [
+              workspaceId,
+              input.slug,
+              input.provider_type,
+              encryptJson(input.credentials ?? {}),
+              input.model_access ?? {},
+              input.status ?? 'active',
+            ]
+          );
+          return { changed: true, value: toRecord(res.rows[0]) };
+        }
       );
-      await bumpDraftRevision(pool, workspaceId);
-      return toRecord(res.rows[0]);
+      if (!result) throw new Error('workspace_not_found');
+      return result;
     },
 
     async list(workspaceId: string): Promise<ProviderRecord[]> {
@@ -78,43 +86,63 @@ export function createProviderRepo(pool: {
       id: string,
       input: any
     ): Promise<ProviderRecord | null> {
-      const existing = await this.get(workspaceId, id);
-      if (!existing) return null;
-      const merged = {
-        slug: input.slug ?? existing.slug,
-        provider_type: input.provider_type ?? existing.provider_type,
-        credentials: input.credentials ?? existing.credentials,
-        model_access: input.model_access ?? existing.model_access,
-        status: input.status ?? existing.status,
-      };
-      const res = await pool.query(
-        `UPDATE providers SET
-           slug = $3, provider_type = $4, credentials_ciphertext = $5,
-           model_access = $6, status = $7, updated_at = now()
-         WHERE workspace_id = $1 AND id = $2
-         RETURNING *`,
-        [
-          workspaceId,
-          id,
-          merged.slug,
-          merged.provider_type,
-          encryptJson(merged.credentials),
-          merged.model_access,
-          merged.status,
-        ]
+      return withWorkspaceDraft<ProviderRecord | null>(
+        pool,
+        workspaceId,
+        async (client) => {
+          const existingRes = await client.query(
+            'SELECT * FROM providers WHERE workspace_id = $1 AND id = $2',
+            [workspaceId, id]
+          );
+          if (!existingRes.rows[0]) {
+            return { changed: false, value: null };
+          }
+          const existing = toRecord(existingRes.rows[0]);
+          const merged = {
+            slug: input.slug ?? existing.slug,
+            provider_type: input.provider_type ?? existing.provider_type,
+            credentials: input.credentials ?? existing.credentials,
+            model_access: input.model_access ?? existing.model_access,
+            status: input.status ?? existing.status,
+          };
+          const res = await client.query(
+            `UPDATE providers SET
+               slug = $3, provider_type = $4, credentials_ciphertext = $5,
+               model_access = $6, status = $7, updated_at = now()
+             WHERE workspace_id = $1 AND id = $2
+             RETURNING *`,
+            [
+              workspaceId,
+              id,
+              merged.slug,
+              merged.provider_type,
+              encryptJson(merged.credentials),
+              merged.model_access,
+              merged.status,
+            ]
+          );
+          if (!res.rows[0]) return { changed: false, value: null };
+          return { changed: true, value: toRecord(res.rows[0]) };
+        }
       );
-      if (!res.rows[0]) return null;
-      await bumpDraftRevision(pool, workspaceId);
-      return toRecord(res.rows[0]);
     },
 
     async remove(workspaceId: string, id: string): Promise<boolean> {
-      const res = await pool.query(
-        'DELETE FROM providers WHERE workspace_id = $1 AND id = $2 RETURNING id',
-        [workspaceId, id]
+      const result = await withWorkspaceDraft<boolean>(
+        pool,
+        workspaceId,
+        async (client) => {
+          const res = await client.query(
+            'DELETE FROM providers WHERE workspace_id = $1 AND id = $2 RETURNING id',
+            [workspaceId, id]
+          );
+          return {
+            changed: (res.rowCount ?? 0) > 0,
+            value: (res.rowCount ?? 0) > 0,
+          };
+        }
       );
-      if (res.rowCount > 0) await bumpDraftRevision(pool, workspaceId);
-      return res.rowCount > 0;
+      return result ?? false;
     },
   };
 }

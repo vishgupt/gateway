@@ -1,5 +1,5 @@
 import { ArtifactStore } from '@gateway/control-schema';
-import { bumpDraftRevision } from './draftRevision';
+import { withOrgConfigTransaction, withWorkspaceDraft } from './draftRevision';
 import { deleteWorkspaceWithCleanup } from './cleanup';
 import { mapWorkspace, type WorkspaceRecord } from './organizations';
 
@@ -88,28 +88,21 @@ export function createWorkspaceRepo(pool: {
       workspaceId: string,
       settings: Record<string, any>
     ): Promise<boolean> {
-      const client = await (pool as any).connect();
-      try {
-        await client.query('BEGIN');
-        const res = await client.query(
-          `UPDATE workspaces
-           SET gateway_settings = $2::jsonb, updated_at = now()
-           WHERE id = $1 RETURNING id`,
-          [workspaceId, JSON.stringify(settings)]
-        );
-        if (!res.rows[0]) {
-          await client.query('ROLLBACK');
-          return false;
+      const result = await withWorkspaceDraft<boolean>(
+        pool,
+        workspaceId,
+        async (client) => {
+          const res = await client.query(
+            `UPDATE workspaces
+             SET gateway_settings = $2::jsonb, updated_at = now()
+             WHERE id = $1 RETURNING id`,
+            [workspaceId, JSON.stringify(settings)]
+          );
+          const changed = Boolean(res.rows[0]);
+          return { changed, value: changed };
         }
-        await bumpDraftRevision(client, workspaceId);
-        await client.query('COMMIT');
-        return true;
-      } catch (err) {
-        await client.query('ROLLBACK');
-        throw err;
-      } finally {
-        client.release();
-      }
+      );
+      return result ?? false;
     },
 
     async getOrgGatewaySettings(orgId: string): Promise<{
@@ -139,27 +132,21 @@ export function createWorkspaceRepo(pool: {
       orgId: string,
       settings: Record<string, any>
     ): Promise<boolean> {
-      const client = await (pool as any).connect();
-      try {
-        await client.query('BEGIN');
-        const orgRes = await client.query(
-          `UPDATE organizations
-           SET gateway_settings = $2::jsonb
-           WHERE id = $1 RETURNING id`,
-          [orgId, JSON.stringify(settings)]
-        );
-        if (!orgRes.rows[0]) {
-          await client.query('ROLLBACK');
-          return false;
+      const result = await withOrgConfigTransaction<boolean>(
+        pool,
+        orgId,
+        async (client) => {
+          const orgRes = await client.query(
+            `UPDATE organizations
+             SET gateway_settings = $2::jsonb
+             WHERE id = $1 RETURNING id`,
+            [orgId, JSON.stringify(settings)]
+          );
+          const changed = Boolean(orgRes.rows[0]);
+          return { changed, value: changed };
         }
-        await client.query('COMMIT');
-        return true;
-      } catch (err) {
-        await client.query('ROLLBACK');
-        throw err;
-      } finally {
-        client.release();
-      }
+      );
+      return result ?? false;
     },
   };
 }

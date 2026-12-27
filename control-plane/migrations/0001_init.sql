@@ -4,6 +4,7 @@ CREATE TABLE organizations (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name TEXT NOT NULL,
   gateway_settings JSONB NOT NULL DEFAULT '{}'::jsonb,
+  config_revision BIGINT NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -14,6 +15,7 @@ CREATE TABLE workspaces (
   gateway_settings JSONB NOT NULL DEFAULT '{}'::jsonb,
   draft_revision BIGINT NOT NULL DEFAULT 1,
   active_deployment_id UUID,
+  desired_deployment_id UUID,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -80,6 +82,8 @@ CREATE TABLE workspace_deployments (
   version BIGINT NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending',
   draft_revision BIGINT NOT NULL DEFAULT 0,
+  org_revision BIGINT NOT NULL DEFAULT 1,
+  global_revision BIGINT NOT NULL DEFAULT 1,
   note TEXT,
   error TEXT,
   source_snapshot JSONB NOT NULL,
@@ -95,9 +99,18 @@ CREATE TABLE workspace_deployments (
 CREATE INDEX workspace_deployments_workspace_idx
   ON workspace_deployments (workspace_id, version DESC);
 
+CREATE UNIQUE INDEX workspace_deployments_one_active_idx
+  ON workspace_deployments (workspace_id)
+  WHERE status = 'active';
+
 ALTER TABLE workspaces
   ADD CONSTRAINT fk_workspaces_active_deployment
   FOREIGN KEY (active_deployment_id) REFERENCES workspace_deployments(id)
+  ON DELETE SET NULL;
+
+ALTER TABLE workspaces
+  ADD CONSTRAINT fk_workspaces_desired_deployment
+  FOREIGN KEY (desired_deployment_id) REFERENCES workspace_deployments(id)
   ON DELETE SET NULL;
 
 CREATE TABLE active_api_keys (
@@ -171,3 +184,11 @@ CREATE TABLE model_prices (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (provider, model)
 );
+
+CREATE TABLE global_config_state (
+  id TEXT PRIMARY KEY CHECK (id = 'global'),
+  prices_revision BIGINT NOT NULL DEFAULT 1,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+INSERT INTO global_config_state (id) VALUES ('global');

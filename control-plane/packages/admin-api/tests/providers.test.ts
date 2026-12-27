@@ -1,5 +1,6 @@
 import { Pool } from 'pg';
 import { createAdminApp } from '../src/app';
+import { createProviderRepo } from '../src/repositories/providers';
 import { signAdminToken } from '../src/auth';
 import { createTestDb, truncateAll } from './helpers/db';
 
@@ -69,5 +70,49 @@ describe('providers CRUD', () => {
     });
     const gotBody = (await got.json()) as any;
     expect(gotBody.data.credentials).toEqual({ api_key: 'sk-secret' });
+  });
+  it('blocks draft writes on workspace row lock and bumps revision atomically', async () => {
+    if (!DB_URL) return;
+    const providers = createProviderRepo(pool);
+    const lockClient = await pool.connect();
+    try {
+      await lockClient.query('BEGIN');
+      const before = await lockClient.query(
+        'SELECT draft_revision FROM workspaces WHERE id = $1',
+        [workspaceId]
+      );
+      await lockClient.query(
+        'SELECT id FROM workspaces WHERE id = $1 FOR UPDATE',
+        [workspaceId]
+      );
+      let resolved = false;
+      const pending = providers
+        .create(workspaceId, {
+          slug: '@blocked-provider',
+          provider_type: 'openai',
+          credentials: { api_key: 'sk-blocked' },
+        })
+        .then((record: any) => {
+          resolved = true;
+          return record;
+        });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(resolved).toBe(false);
+      await lockClient.query('COMMIT');
+      const created = await pending;
+      expect(created.slug).toBe('@blocked-provider');
+      const after = await pool.query(
+        'SELECT draft_revision FROM workspaces WHERE id = $1',
+        [workspaceId]
+      );
+      expect(Number(after.rows[0].draft_revision)).toBe(
+        Number(before.rows[0].draft_revision) + 1
+      );
+    } catch (err) {
+      await lockClient.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      lockClient.release();
+    }
   });
 });

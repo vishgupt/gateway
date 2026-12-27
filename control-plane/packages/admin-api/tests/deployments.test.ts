@@ -4,6 +4,10 @@ import {
   createMemoryKeyValue,
 } from '@gateway/control-schema';
 import { createAdminApp } from '../src/app';
+import { deployWorkspace } from '../src/deployments';
+import { createProviderRepo } from '../src/repositories/providers';
+import { createRoutingConfigRepo } from '../src/repositories/routingConfigs';
+import { createApiKeyRepo } from '../src/repositories/apiKeys';
 import { signAdminToken } from '../src/auth';
 import { hashApiKey } from '../src/repositories/apiKeys';
 import { createTestDb, truncateAll } from './helpers/db';
@@ -344,6 +348,9 @@ describe('workspace deployments', () => {
       })
     );
     expect(status3.draftRevision).toBe(status2.draftRevision);
+    expect(status3.pendingChanges).toBe(true);
+    expect(status3.orgRevision).toBeGreaterThan(status2.orgRevision);
+    expect(status3.globalRevision).toBeGreaterThan(status2.globalRevision);
     const deploy3 = await app.request('/v1/admin/deployments', {
       method: 'POST',
       headers: headers(),
@@ -398,5 +405,93 @@ describe('workspace deployments', () => {
       '2:superseded',
       '1:superseded',
     ]);
+  });
+  it('rejects a stale activation when a newer deployment is requested', async () => {
+    if (!DB_URL) return;
+    const org = await pool.query(
+      "INSERT INTO organizations (name) VALUES ('concurrent-org') RETURNING id"
+    );
+    const ws = await pool.query(
+      "INSERT INTO workspaces (org_id, name) VALUES ($1,'concurrent-ws') RETURNING id",
+      [org.rows[0].id]
+    );
+    const workspaceId = ws.rows[0].id;
+    const providers = createProviderRepo(pool);
+    const routingConfigs = createRoutingConfigRepo(pool);
+    const apiKeys = createApiKeyRepo(pool);
+    await providers.create(workspaceId, {
+      slug: '@openai',
+      provider_type: 'openai',
+      credentials: { api_key: 'sk-concurrent' },
+    });
+    const cfg = await routingConfigs.create(workspaceId, {
+      slug: 'cfg',
+      config: { provider: '@openai' },
+    });
+    await apiKeys.create(workspaceId, {
+      name: 'key',
+      default_routing_config_id: cfg.id,
+    });
+
+    const baseStore = createArtifactStore(createMemoryKeyValue());
+    let releaseFirstManifest: () => void = () => {};
+    const firstManifestGate = new Promise<void>((resolve) => {
+      releaseFirstManifest = resolve;
+    });
+    let signalFirstManifest: () => void = () => {};
+    const firstManifestStarted = new Promise<void>((resolve) => {
+      signalFirstManifest = resolve;
+    });
+    const slowStore = {
+      ...baseStore,
+      async putManifest(workspaceId: string, version: number, manifest: any) {
+        if (version === 1) {
+          signalFirstManifest();
+          await firstManifestGate;
+        }
+        return baseStore.putManifest(workspaceId, version, manifest);
+      },
+    };
+
+    const firstDeploy = deployWorkspace(
+      { pool, store: slowStore },
+      workspaceId
+    );
+    await firstManifestStarted;
+    const second = await deployWorkspace(
+      { pool, store: baseStore },
+      workspaceId
+    );
+    expect(second.ok).toBe(true);
+    if (second.ok) expect(second.deployment.version).toBe(2);
+
+    releaseFirstManifest();
+    const first = await firstDeploy;
+    expect(first.ok).toBe(false);
+    if (!first.ok) {
+      expect(first.status).toBe(409);
+      expect(first.error).toBe('deployment_superseded');
+    }
+
+    const active = await pool.query(
+      `SELECT d.version
+       FROM workspaces w
+       JOIN workspace_deployments d ON d.id = w.active_deployment_id
+       WHERE w.id = $1`,
+      [workspaceId]
+    );
+    expect(Number(active.rows[0].version)).toBe(2);
+    const activeCount = await pool.query(
+      `SELECT COUNT(*)::int AS c FROM workspace_deployments
+       WHERE workspace_id = $1 AND status = 'active'`,
+      [workspaceId]
+    );
+    expect(activeCount.rows[0].c).toBe(1);
+    const firstStatus = await pool.query(
+      `SELECT status FROM workspace_deployments
+       WHERE workspace_id = $1 AND version = 1`,
+      [workspaceId]
+    );
+    expect(firstStatus.rows[0].status).toBe('superseded');
   });
 });
