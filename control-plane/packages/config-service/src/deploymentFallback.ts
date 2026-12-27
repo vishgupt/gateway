@@ -26,7 +26,8 @@ export async function getDeploymentWithFallback(
     `SELECT manifest, bundle, source_snapshot,
             manifest_key_id, manifest_signature
      FROM workspace_deployments
-     WHERE workspace_id = $1 AND version = $2`,
+     WHERE workspace_id = $1 AND version = $2
+       AND status IN ('active', 'superseded')`,
     [workspaceId, version]
   );
   const row = res.rows[0];

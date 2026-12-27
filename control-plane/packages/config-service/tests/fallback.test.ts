@@ -77,4 +77,16 @@ describe('config service postgres fallback', () => {
       getDeploymentWithFallback(undefined, query, 'ws-bad', 1)
     ).rejects.toThrow('deployment_bundle_hash_mismatch');
   });
+
+  it('queries only finalized deployments for DB fallback', async () => {
+    let seenSql = '';
+    const query = async (sql: string) => {
+      seenSql = sql;
+      return { rows: [] };
+    };
+    expect(
+      await getDeploymentWithFallback(undefined, query, 'ws-pending', 1)
+    ).toBeNull();
+    expect(seenSql).toContain("status IN ('active', 'superseded')");
+  });
 });

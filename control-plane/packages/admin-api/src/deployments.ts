@@ -605,6 +605,7 @@ export async function deployWorkspace(
   }
 
   const { deploymentId, version, snapshot } = phase1;
+  let signedDeployment: SignedDeployment | null = null;
 
   try {
     const bundle: DeploymentBundle =
@@ -616,15 +617,12 @@ export async function deployWorkspace(
       bundleSha256: bundleSha256(bundle),
     };
     const signature = signManifest(manifest, signing);
-    const signedDeployment: SignedDeployment = { manifest, bundle, signature };
+    signedDeployment = {
+      manifest,
+      bundle,
+      signature,
+    };
     const hash = manifestSha256(manifest);
-    if (deps.store) {
-      try {
-        await deps.store.putDeployment(workspaceId, version, signedDeployment);
-      } catch (err) {
-        console.error('deployment cache write error', err);
-      }
-    }
     await deps.pool.query(
       `UPDATE workspace_deployments
        SET bundle = $2::jsonb,
@@ -653,9 +651,10 @@ export async function deployWorkspace(
     }
     if (deps.store) {
       try {
+        await deps.store.putDeployment(workspaceId, version, signedDeployment);
         await deps.store.setDeploymentVersion(workspaceId, version);
       } catch (err) {
-        console.error('post-commit deployment pointer error', err);
+        console.error('post-commit deployment cache error', err);
       }
     }
     return { ok: true, deployment: toSummary(activation.row) };
@@ -692,12 +691,19 @@ export async function deployWorkspace(
     if (row?.activated_at) {
       if (deps.store) {
         try {
+          if (signedDeployment) {
+            await deps.store.putDeployment(
+              workspaceId,
+              Number(row.version),
+              signedDeployment
+            );
+          }
           await deps.store.setDeploymentVersion(
             workspaceId,
             Number(row.version)
           );
         } catch (cacheErr) {
-          console.error('post-commit deployment pointer error', cacheErr);
+          console.error('post-commit deployment cache error', cacheErr);
         }
       }
       return { ok: true, deployment: toSummary(row) };

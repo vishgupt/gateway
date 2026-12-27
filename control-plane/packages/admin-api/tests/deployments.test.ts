@@ -434,30 +434,32 @@ describe('workspace deployments', () => {
     });
 
     const baseStore = createDeploymentStore(createMemoryKeyValue());
-    let releaseFirstManifest: () => void = () => {};
-    const firstManifestGate = new Promise<void>((resolve) => {
-      releaseFirstManifest = resolve;
+    let releaseFirst: () => void = () => {};
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
     });
-    let signalFirstManifest: () => void = () => {};
-    const firstManifestStarted = new Promise<void>((resolve) => {
-      signalFirstManifest = resolve;
+    let signalFirst: () => void = () => {};
+    const firstStarted = new Promise<void>((resolve) => {
+      signalFirst = resolve;
     });
-    const slowStore = {
-      ...baseStore,
-      async putDeployment(workspaceId: string, version: number, doc: any) {
-        if (version === 1) {
-          signalFirstManifest();
-          await firstManifestGate;
+    let firstConnects = 0;
+    const gatedPool: any = {
+      query: (...args: any[]) => (pool as any).query(...args),
+      connect: async () => {
+        const client = await pool.connect();
+        firstConnects += 1;
+        if (firstConnects === 2) {
+          signalFirst();
+          await firstGate;
         }
-        return baseStore.putDeployment(workspaceId, version, doc);
+        return client;
       },
     };
-
     const firstDeploy = deployWorkspace(
-      { pool, store: slowStore },
+      { pool: gatedPool, store: baseStore },
       workspaceId
     );
-    await firstManifestStarted;
+    await firstStarted;
     const second = await deployWorkspace(
       { pool, store: baseStore },
       workspaceId
@@ -465,7 +467,7 @@ describe('workspace deployments', () => {
     expect(second.ok).toBe(true);
     if (second.ok) expect(second.deployment.version).toBe(2);
 
-    releaseFirstManifest();
+    releaseFirst();
     const first = await firstDeploy;
     expect(first.ok).toBe(false);
     if (!first.ok) {
@@ -598,19 +600,22 @@ describe('workspace deployments', () => {
     const firstStarted = new Promise<void>((resolve) => {
       signalFirst = resolve;
     });
-    const slowStore = {
-      ...baseStore,
-      async putDeployment(workspaceId: string, version: number, doc: any) {
-        if (version === 1) {
+    let firstConnects = 0;
+    const gatedPool: any = {
+      query: (...args: any[]) => (pool as any).query(...args),
+      connect: async () => {
+        const client = await pool.connect();
+        firstConnects += 1;
+        if (firstConnects === 2) {
           signalFirst();
           await firstGate;
         }
-        return baseStore.putDeployment(workspaceId, version, doc);
+        return client;
       },
     };
     const input = { idempotencyKey: 'same-key', note: 'concurrent' };
     const firstDeploy = deployWorkspace(
-      { pool, store: slowStore },
+      { pool: gatedPool, store: baseStore },
       workspaceId,
       input
     );
@@ -626,6 +631,7 @@ describe('workspace deployments', () => {
       expect(replayPending.inProgress).toBe(true);
       expect(replayPending.deployment.version).toBe(1);
     }
+    expect(await baseStore.getDeployment(workspaceId, 1)).toBeNull();
     releaseFirst();
     const first = await firstDeploy;
     expect(first.ok).toBe(true);
