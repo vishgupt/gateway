@@ -349,8 +349,10 @@ describe('workspace deployments', () => {
     );
     expect(status3.draftRevision).toBe(status2.draftRevision);
     expect(status3.pendingChanges).toBe(true);
-    expect(status3.orgRevision).toBeGreaterThan(status2.orgRevision);
-    expect(status3.globalRevision).toBeGreaterThan(status2.globalRevision);
+    expect(status3.orgDraftRevision).toBeGreaterThan(status2.orgDraftRevision);
+    expect(status3.globalDraftRevision).toBeGreaterThan(
+      status2.globalDraftRevision
+    );
     const deploy3 = await app.request('/v1/admin/deployments', {
       method: 'POST',
       headers: headers(),

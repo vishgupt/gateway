@@ -59,7 +59,7 @@ export async function withOrgConfigTransaction<T>(
   orgId: string,
   fn: (
     client: any,
-    org: { id: string; config_revision: number }
+    org: { id: string; draft_revision: number }
   ) => Promise<{ changed: boolean; value: T }>
 ): Promise<T | null> {
   if (!pool.connect) throw new Error('db_pool_connect_required');
@@ -67,7 +67,7 @@ export async function withOrgConfigTransaction<T>(
   try {
     await client.query('BEGIN');
     const orgRes = await client.query(
-      'SELECT id, config_revision FROM organizations WHERE id = $1 FOR UPDATE',
+      'SELECT id, draft_revision FROM organizations WHERE id = $1 FOR UPDATE',
       [orgId]
     );
     const org = orgRes.rows[0];
@@ -77,12 +77,12 @@ export async function withOrgConfigTransaction<T>(
     }
     const out = await fn(client, {
       id: org.id,
-      config_revision: Number(org.config_revision),
+      draft_revision: Number(org.draft_revision),
     });
     if (out.changed) {
       await client.query(
         `UPDATE organizations
-         SET config_revision = config_revision + 1
+         SET draft_revision = draft_revision + 1
          WHERE id = $1`,
         [orgId]
       );
@@ -101,7 +101,7 @@ export async function withGlobalConfigTransaction<T>(
   pool: ConnectablePool,
   fn: (
     client: any,
-    state: { id: string; prices_revision: number }
+    state: { id: string; draft_revision: number }
   ) => Promise<{ changed: boolean; value: T }>
 ): Promise<T> {
   if (!pool.connect) throw new Error('db_pool_connect_required');
@@ -113,7 +113,7 @@ export async function withGlobalConfigTransaction<T>(
        ON CONFLICT (id) DO NOTHING`
     );
     const stateRes = await client.query(
-      `SELECT id, prices_revision
+      `SELECT id, draft_revision
        FROM global_config_state
        WHERE id = 'global'
        FOR UPDATE`
@@ -121,12 +121,12 @@ export async function withGlobalConfigTransaction<T>(
     const state = stateRes.rows[0];
     const out = await fn(client, {
       id: state.id,
-      prices_revision: Number(state.prices_revision),
+      draft_revision: Number(state.draft_revision),
     });
     if (out.changed) {
       await client.query(
         `UPDATE global_config_state
-         SET prices_revision = prices_revision + 1,
+         SET draft_revision = draft_revision + 1,
              updated_at = now()
          WHERE id = 'global'`
       );

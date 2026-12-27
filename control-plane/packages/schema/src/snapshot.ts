@@ -15,8 +15,8 @@ import type {
 export interface WorkspaceSnapshot {
   workspace_id: string;
   draft_revision?: number;
-  org_revision?: number;
-  global_revision?: number;
+  org_draft_revision?: number;
+  global_draft_revision?: number;
   org_gateway_settings?: Record<string, any>;
   workspace_gateway_settings?: Record<string, any>;
   providers: any[];

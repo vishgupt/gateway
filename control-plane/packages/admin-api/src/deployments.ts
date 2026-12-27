@@ -27,8 +27,8 @@ export interface DeploymentSummary {
   version: number;
   status: string;
   draftRevision: number;
-  orgRevision: number;
-  globalRevision: number;
+  orgDraftRevision: number;
+  globalDraftRevision: number;
   note: string | null;
   error: string | null;
   createdAt: string;
@@ -43,8 +43,8 @@ function toSummary(row: any): DeploymentSummary {
     version: Number(row.version),
     status: row.status,
     draftRevision: Number(row.draft_revision),
-    orgRevision: Number(row.org_revision ?? 0),
-    globalRevision: Number(row.global_revision ?? 0),
+    orgDraftRevision: Number(row.org_draft_revision ?? 0),
+    globalDraftRevision: Number(row.global_draft_revision ?? 0),
     note: row.note ?? null,
     error: row.error ?? null,
     createdAt: row.created_at,
@@ -80,8 +80,8 @@ async function buildSnapshot(
 ): Promise<WorkspaceSnapshot | null> {
   const wsRes = await client.query(
     `SELECT w.id, w.draft_revision,
-            o.config_revision AS org_revision,
-            g.prices_revision AS global_revision,
+            o.draft_revision AS org_draft_revision,
+            g.draft_revision AS global_draft_revision,
             w.gateway_settings AS workspace_gateway_settings,
             o.gateway_settings AS org_gateway_settings
      FROM workspaces w
@@ -127,8 +127,8 @@ async function buildSnapshot(
   return {
     workspace_id: workspaceId,
     draft_revision: Number(ws.draft_revision),
-    org_revision: Number(ws.org_revision ?? 1),
-    global_revision: Number(ws.global_revision ?? 1),
+    org_draft_revision: Number(ws.org_draft_revision ?? 1),
+    global_draft_revision: Number(ws.global_draft_revision ?? 1),
     org_gateway_settings: ws.org_gateway_settings ?? {},
     workspace_gateway_settings: ws.workspace_gateway_settings ?? {},
     providers: providers.rows,
@@ -146,7 +146,7 @@ export async function listDeployments(
 ): Promise<DeploymentSummary[]> {
   const res = await pool.query(
     `SELECT d.id, d.version, d.status, d.draft_revision,
-            d.org_revision, d.global_revision, d.note, d.error,
+            d.org_draft_revision, d.global_draft_revision, d.note, d.error,
             d.created_at, d.activated_at,
             (SELECT COUNT(*)::int FROM deployment_sync_acks a
              WHERE a.workspace_id = d.workspace_id AND a.version = d.version
@@ -168,16 +168,16 @@ export async function getDeploymentStatus(
 ): Promise<{
   active: DeploymentSummary | null;
   draftRevision: number;
-  orgRevision: number;
-  globalRevision: number;
+  orgDraftRevision: number;
+  globalDraftRevision: number;
   pendingChanges: boolean;
 } | null> {
   const res = await pool.query(
     `SELECT w.draft_revision AS workspace_draft_revision,
-            o.config_revision AS org_config_revision,
-            g.prices_revision AS global_prices_revision,
+            o.draft_revision AS org_current_draft_revision,
+            g.draft_revision AS global_current_draft_revision,
             d.id, d.version, d.status, d.draft_revision,
-            d.org_revision, d.global_revision, d.note, d.error,
+            d.org_draft_revision, d.global_draft_revision, d.note, d.error,
             d.created_at, d.activated_at,
             (SELECT COUNT(*)::int FROM deployment_sync_acks a
              WHERE a.workspace_id = d.workspace_id AND a.version = d.version
@@ -195,19 +195,19 @@ export async function getDeploymentStatus(
   const row = res.rows[0];
   if (!row) return null;
   const draftRevision = Number(row.workspace_draft_revision);
-  const orgRevision = Number(row.org_config_revision ?? 1);
-  const globalRevision = Number(row.global_prices_revision ?? 1);
+  const orgDraftRevision = Number(row.org_current_draft_revision ?? 1);
+  const globalDraftRevision = Number(row.global_current_draft_revision ?? 1);
   const active = row.id ? toSummary(row) : null;
   return {
     active,
     draftRevision,
-    orgRevision,
-    globalRevision,
+    orgDraftRevision,
+    globalDraftRevision,
     pendingChanges:
       !active ||
       active.draftRevision !== draftRevision ||
-      active.orgRevision !== orgRevision ||
-      active.globalRevision !== globalRevision,
+      active.orgDraftRevision !== orgDraftRevision ||
+      active.globalDraftRevision !== globalDraftRevision,
   };
 }
 
@@ -228,8 +228,8 @@ type SnapshotPhaseResult =
       version: number;
       snapshot: WorkspaceSnapshot;
       draftRevision: number;
-      orgRevision: number;
-      globalRevision: number;
+      orgDraftRevision: number;
+      globalDraftRevision: number;
     }
   | {
       ok: false;
@@ -282,20 +282,20 @@ async function createPendingDeployment(
         [workspaceId]
       );
       const version = Number(maxRes.rows[0].max) + 1;
-      const orgRevision = Number(snapshot.org_revision ?? 1);
-      const globalRevision = Number(snapshot.global_revision ?? 1);
+      const orgDraftRevision = Number(snapshot.org_draft_revision ?? 1);
+      const globalDraftRevision = Number(snapshot.global_draft_revision ?? 1);
       const depRes = await client.query(
         `INSERT INTO workspace_deployments
-           (workspace_id, version, status, draft_revision, org_revision,
-            global_revision, note, source_snapshot)
+           (workspace_id, version, status, draft_revision,
+            org_draft_revision, global_draft_revision, note, source_snapshot)
          VALUES ($1,$2,'pending',$3,$4,$5,$6,$7::jsonb)
          RETURNING id`,
         [
           workspaceId,
           version,
           draftRevision,
-          orgRevision,
-          globalRevision,
+          orgDraftRevision,
+          globalDraftRevision,
           input.note ?? null,
           JSON.stringify(snapshot),
         ]
@@ -314,8 +314,8 @@ async function createPendingDeployment(
         version,
         snapshot,
         draftRevision,
-        orgRevision,
-        globalRevision,
+        orgDraftRevision,
+        globalDraftRevision,
       };
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});

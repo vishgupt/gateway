@@ -73,7 +73,7 @@ describe('migrations', () => {
         "SELECT column_name FROM information_schema.columns WHERE table_name = 'organizations'"
       );
       expect(orgCols.rows.map((r) => r.column_name)).toEqual(
-        expect.arrayContaining(['gateway_settings', 'config_revision'])
+        expect.arrayContaining(['gateway_settings', 'draft_revision'])
       );
 
       const priceCols = await client.query(
