@@ -89,4 +89,54 @@ describe('config service postgres fallback', () => {
     ).toBeNull();
     expect(seenSql).toContain("status IN ('active', 'superseded')");
   });
+
+  it('discards a corrupt cached deployment and rebuilds from the DB row', async () => {
+    const store = createDeploymentStore(createMemoryKeyValue());
+    const bundle = testBundle({
+      workspaceId: 'ws-corrupt',
+      routingConfigs: { 'cfg-1': { config: { provider: 'openai' } } },
+    });
+    const valid = signedTestDeployment('ws-corrupt', 2, bundle);
+    const corrupt = {
+      ...valid,
+      bundle: { ...bundle, workspaceId: 'ws-other' },
+    };
+    await store.putDeployment('ws-corrupt', 2, corrupt as any);
+    const query = async () => ({
+      rows: [
+        {
+          manifest: valid.manifest,
+          bundle: valid.bundle,
+          source_snapshot: null,
+          manifest_key_id: valid.signature.keyId,
+          manifest_signature: valid.signature.value,
+        },
+      ],
+    });
+
+    const result = await getDeploymentWithFallback(
+      store,
+      query,
+      'ws-corrupt',
+      2
+    );
+    expect(result).toEqual(valid);
+    expect(await store.getDeployment('ws-corrupt', 2)).toEqual(valid);
+  });
+
+  it('returns null when the cache is corrupt and the DB row is missing', async () => {
+    const store = createDeploymentStore(createMemoryKeyValue());
+    const bundle = testBundle({ workspaceId: 'ws-corrupt-missing' });
+    const valid = signedTestDeployment('ws-corrupt-missing', 1, bundle);
+    const corrupt = { ...valid, manifest: { ...valid.manifest, version: 9 } };
+    await store.putDeployment('ws-corrupt-missing', 1, corrupt as any);
+    const result = await getDeploymentWithFallback(
+      store,
+      async () => ({ rows: [] }),
+      'ws-corrupt-missing',
+      1
+    );
+    expect(result).toBeNull();
+    expect(await store.getDeployment('ws-corrupt-missing', 1)).toBeNull();
+  });
 });
