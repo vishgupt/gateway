@@ -494,4 +494,156 @@ describe('workspace deployments', () => {
     );
     expect(firstStatus.rows[0].status).toBe('superseded');
   });
+  it('replays idempotent deploy requests without creating duplicate versions', async () => {
+    if (!DB_URL) return;
+    const org = await pool.query(
+      "INSERT INTO organizations (name) VALUES ('idem-org') RETURNING id"
+    );
+    const ws = await pool.query(
+      "INSERT INTO workspaces (org_id, name) VALUES ($1,'idem-ws') RETURNING id",
+      [org.rows[0].id]
+    );
+    const workspaceId = ws.rows[0].id;
+    await createProviderRepo(pool).create(workspaceId, {
+      slug: '@openai',
+      provider_type: 'openai',
+      credentials: { api_key: 'sk-idem' },
+    });
+    const cfg = await createRoutingConfigRepo(pool).create(workspaceId, {
+      slug: 'cfg',
+      config: { provider: '@openai' },
+    });
+    await createApiKeyRepo(pool).create(workspaceId, {
+      name: 'key',
+      default_routing_config_id: cfg.id,
+    });
+    const idemToken = await signAdminToken({
+      orgId: org.rows[0].id,
+      workspaceId,
+      role: 'org_admin',
+    });
+    const reqHeaders = {
+      authorization: `Bearer ${idemToken}`,
+      'content-type': 'application/json',
+      'idempotency-key': 'deploy-attempt-1',
+    };
+    const body = JSON.stringify({ note: 'same request' });
+    const first = await app.request('/v1/admin/deployments', {
+      method: 'POST',
+      headers: reqHeaders,
+      body,
+    });
+    expect(first.status).toBe(201);
+    const firstData = ((await first.json()) as any).data;
+    expect(firstData.version).toBe(1);
+
+    const replay = await app.request('/v1/admin/deployments', {
+      method: 'POST',
+      headers: reqHeaders,
+      body,
+    });
+    expect(replay.status).toBe(200);
+    const replayData = ((await replay.json()) as any).data;
+    expect(replayData.id).toBe(firstData.id);
+    expect(replayData.version).toBe(1);
+
+    const conflict = await app.request('/v1/admin/deployments', {
+      method: 'POST',
+      headers: reqHeaders,
+      body: JSON.stringify({ note: 'different request' }),
+    });
+    expect(conflict.status).toBe(409);
+    expect(((await conflict.json()) as any).error).toBe(
+      'idempotency_key_conflict'
+    );
+
+    const rows = await pool.query(
+      'SELECT id, version FROM workspace_deployments WHERE workspace_id = $1',
+      [workspaceId]
+    );
+    expect(rows.rows).toHaveLength(1);
+    expect(Number(rows.rows[0].version)).toBe(1);
+  });
+
+  it('returns the same pending deployment for concurrent retries with the same key', async () => {
+    if (!DB_URL) return;
+    const org = await pool.query(
+      "INSERT INTO organizations (name) VALUES ('idem-concurrent-org') RETURNING id"
+    );
+    const ws = await pool.query(
+      "INSERT INTO workspaces (org_id, name) VALUES ($1,'idem-concurrent-ws') RETURNING id",
+      [org.rows[0].id]
+    );
+    const workspaceId = ws.rows[0].id;
+    await createProviderRepo(pool).create(workspaceId, {
+      slug: '@openai',
+      provider_type: 'openai',
+      credentials: { api_key: 'sk-idem-2' },
+    });
+    const cfg = await createRoutingConfigRepo(pool).create(workspaceId, {
+      slug: 'cfg',
+      config: { provider: '@openai' },
+    });
+    await createApiKeyRepo(pool).create(workspaceId, {
+      name: 'key',
+      default_routing_config_id: cfg.id,
+    });
+
+    const baseStore = createDeploymentStore(createMemoryKeyValue());
+    let releaseFirst: () => void = () => {};
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let signalFirst: () => void = () => {};
+    const firstStarted = new Promise<void>((resolve) => {
+      signalFirst = resolve;
+    });
+    const slowStore = {
+      ...baseStore,
+      async putDeployment(workspaceId: string, version: number, doc: any) {
+        if (version === 1) {
+          signalFirst();
+          await firstGate;
+        }
+        return baseStore.putDeployment(workspaceId, version, doc);
+      },
+    };
+    const input = { idempotencyKey: 'same-key', note: 'concurrent' };
+    const firstDeploy = deployWorkspace(
+      { pool, store: slowStore },
+      workspaceId,
+      input
+    );
+    await firstStarted;
+    const replayPending = await deployWorkspace(
+      { pool, store: baseStore },
+      workspaceId,
+      input
+    );
+    expect(replayPending.ok).toBe(true);
+    if (replayPending.ok) {
+      expect(replayPending.replayed).toBe(true);
+      expect(replayPending.inProgress).toBe(true);
+      expect(replayPending.deployment.version).toBe(1);
+    }
+    releaseFirst();
+    const first = await firstDeploy;
+    expect(first.ok).toBe(true);
+    const replayFinal = await deployWorkspace(
+      { pool, store: baseStore },
+      workspaceId,
+      input
+    );
+    expect(replayFinal.ok).toBe(true);
+    if (replayFinal.ok) {
+      expect(replayFinal.replayed).toBe(true);
+      expect(replayFinal.inProgress).toBeUndefined();
+      expect(replayFinal.deployment.version).toBe(1);
+    }
+    const rows = await pool.query(
+      'SELECT id FROM workspace_deployments WHERE workspace_id = $1',
+      [workspaceId]
+    );
+    expect(rows.rows).toHaveLength(1);
+  });
 });

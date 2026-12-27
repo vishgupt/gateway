@@ -175,8 +175,11 @@ export const api = {
     list: () => request<DeploymentSummary[]>('GET', '/v1/admin/deployments'),
     status: () =>
       request<DeploymentStatus>('GET', '/v1/admin/deployments/status'),
-    create: (input: { expectedDraftRevision?: number; note?: string }) =>
-      request<DeploymentSummary>('POST', '/v1/admin/deployments', input),
+    create: (input: {
+      expectedDraftRevision?: number;
+      note?: string;
+      idempotencyKey?: string;
+    }) => request<DeploymentSummary>('POST', '/v1/admin/deployments', input),
   },
 
   apiKeys: {

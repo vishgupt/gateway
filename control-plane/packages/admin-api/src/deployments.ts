@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import {
   DeploymentBundle,
   DeploymentStore,
@@ -209,7 +210,12 @@ export async function getDeploymentStatus(
 }
 
 export type DeployResult =
-  | { ok: true; deployment: DeploymentSummary }
+  | {
+      ok: true;
+      deployment: DeploymentSummary;
+      replayed?: boolean;
+      inProgress?: boolean;
+    }
   | {
       ok: false;
       status: 404 | 409 | 422 | 503;
@@ -218,9 +224,28 @@ export type DeployResult =
       currentDraftRevision?: number;
     };
 
+type ReplayResult =
+  | {
+      ok: true;
+      deployment: DeploymentSummary;
+      inProgress: boolean;
+    }
+  | {
+      ok: false;
+      status: 409 | 422;
+      error: string;
+      message?: string;
+    };
+
 type SnapshotPhaseResult =
   | {
       ok: true;
+      replayed: true;
+      result: ReplayResult;
+    }
+  | {
+      ok: true;
+      replayed?: false;
       deploymentId: string;
       version: number;
       snapshot: WorkspaceSnapshot;
@@ -235,10 +260,55 @@ type SnapshotPhaseResult =
       currentDraftRevision?: number;
     };
 
+function deployRequestHash(input: {
+  expectedDraftRevision?: number;
+  note?: string;
+}): string {
+  return createHash('sha256')
+    .update(
+      JSON.stringify({
+        expectedDraftRevision: input.expectedDraftRevision ?? null,
+        note: input.note ?? null,
+      })
+    )
+    .digest('hex');
+}
+
+function replayDeployment(row: any): ReplayResult {
+  const deployment = toSummary(row);
+  if (row.status === 'pending') {
+    return { ok: true, deployment, inProgress: true };
+  }
+  if (row.status === 'active') {
+    return { ok: true, deployment, inProgress: false };
+  }
+  if (row.status === 'superseded' && row.activated_at) {
+    return { ok: true, deployment, inProgress: false };
+  }
+  if (row.status === 'superseded') {
+    return {
+      ok: false,
+      status: 409,
+      error: 'deployment_superseded',
+      ...(row.error ? { message: row.error } : {}),
+    };
+  }
+  return {
+    ok: false,
+    status: 422,
+    error: 'deploy_failed',
+    message: row.error ?? 'deploy_failed',
+  };
+}
+
 async function createPendingDeployment(
   deps: DeploymentDeps,
   workspaceId: string,
-  input: { expectedDraftRevision?: number; note?: string }
+  input: {
+    expectedDraftRevision?: number;
+    note?: string;
+    idempotencyKey?: string;
+  }
 ): Promise<SnapshotPhaseResult> {
   return withPgRetry(async () => {
     const client = await deps.pool.connect();
@@ -257,6 +327,38 @@ async function createPendingDeployment(
         return { ok: false, status: 404, error: 'workspace_not_found' };
       }
       const draftRevision = Number(ws.draft_revision);
+      if (input.idempotencyKey) {
+        const existingRes = await client.query(
+          `SELECT d.*,
+                  (SELECT COUNT(*)::int FROM deployment_sync_acks a
+                   WHERE a.workspace_id = d.workspace_id
+                     AND a.version = d.version
+                     AND a.status = 'applied') AS applied_count,
+                  (SELECT COUNT(*)::int FROM deployment_sync_acks a
+                   WHERE a.workspace_id = d.workspace_id
+                     AND a.version = d.version
+                     AND a.status = 'failed') AS failed_count
+           FROM workspace_deployments d
+           WHERE d.workspace_id = $1 AND d.idempotency_key = $2`,
+          [workspaceId, input.idempotencyKey]
+        );
+        const existing = existingRes.rows[0];
+        if (existing) {
+          await client.query('ROLLBACK');
+          if (existing.idempotency_request_hash !== deployRequestHash(input)) {
+            return {
+              ok: false,
+              status: 409,
+              error: 'idempotency_key_conflict',
+            };
+          }
+          return {
+            ok: true,
+            replayed: true,
+            result: replayDeployment(existing),
+          };
+        }
+      }
       if (
         input.expectedDraftRevision !== undefined &&
         Number(input.expectedDraftRevision) !== draftRevision
@@ -284,8 +386,9 @@ async function createPendingDeployment(
       const depRes = await client.query(
         `INSERT INTO workspace_deployments
            (workspace_id, version, status, draft_revision,
-            org_draft_revision, global_draft_revision, note, source_snapshot)
-         VALUES ($1,$2,'pending',$3,$4,$5,$6,$7::jsonb)
+            org_draft_revision, global_draft_revision, note, source_snapshot,
+            idempotency_key, idempotency_request_hash)
+         VALUES ($1,$2,'pending',$3,$4,$5,$6,$7::jsonb,$8,$9)
          RETURNING id`,
         [
           workspaceId,
@@ -295,6 +398,8 @@ async function createPendingDeployment(
           globalDraftRevision,
           input.note ?? null,
           JSON.stringify(snapshot),
+          input.idempotencyKey ?? null,
+          input.idempotencyKey ? deployRequestHash(input) : null,
         ]
       );
       const deploymentId = depRes.rows[0].id;
@@ -470,7 +575,11 @@ async function activatePendingDeployment(
 export async function deployWorkspace(
   deps: DeploymentDeps,
   workspaceId: string,
-  input: { expectedDraftRevision?: number; note?: string } = {}
+  input: {
+    expectedDraftRevision?: number;
+    note?: string;
+    idempotencyKey?: string;
+  } = {}
 ): Promise<DeployResult> {
   let signing;
   try {
@@ -485,6 +594,15 @@ export async function deployWorkspace(
 
   const phase1 = await createPendingDeployment(deps, workspaceId, input);
   if (!phase1.ok) return phase1;
+  if (phase1.replayed) {
+    if (!phase1.result.ok) return phase1.result;
+    return {
+      ok: true,
+      deployment: phase1.result.deployment,
+      replayed: true,
+      ...(phase1.result.inProgress ? { inProgress: true } : {}),
+    };
+  }
 
   const { deploymentId, version, snapshot } = phase1;
 

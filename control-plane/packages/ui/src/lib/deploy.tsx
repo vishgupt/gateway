@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -30,6 +31,9 @@ export function DeployProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(false);
   const [deploying, setDeploying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const deployAttemptRef = useRef<{ signature: string; key: string } | null>(
+    null
+  );
 
   const refresh = useCallback(async () => {
     if (!token || !workspaceId) {
@@ -70,13 +74,37 @@ export function DeployProvider({ children }: { children: ReactNode }) {
     async (note?: string) => {
       setDeploying(true);
       setError(null);
+      const expectedDraftRevision = status?.draftRevision;
+      const signature = JSON.stringify({
+        workspaceId: workspaceId ?? null,
+        expectedDraftRevision: expectedDraftRevision ?? null,
+        note: note ?? null,
+      });
+      if (
+        !deployAttemptRef.current ||
+        deployAttemptRef.current.signature !== signature
+      ) {
+        const key =
+          typeof crypto !== 'undefined' &&
+          typeof (crypto as any).randomUUID === 'function'
+            ? crypto.randomUUID()
+            : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        deployAttemptRef.current = { signature, key };
+      }
+      const idempotencyKey = deployAttemptRef.current.key;
       try {
         await api.deployments.create({
-          expectedDraftRevision: status?.draftRevision,
+          expectedDraftRevision,
           ...(note ? { note } : {}),
+          idempotencyKey,
         });
+        deployAttemptRef.current = null;
         await refresh();
       } catch (err: any) {
+        const statusCode = Number(err?.status);
+        if (statusCode >= 400 && statusCode < 500) {
+          deployAttemptRef.current = null;
+        }
         setError(err?.message ?? 'Deploy failed');
         await refresh();
         throw err;
@@ -84,7 +112,7 @@ export function DeployProvider({ children }: { children: ReactNode }) {
         setDeploying(false);
       }
     },
-    [status?.draftRevision, refresh]
+    [status?.draftRevision, workspaceId, refresh]
   );
 
   return (

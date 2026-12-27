@@ -87,6 +87,8 @@ CREATE TABLE workspace_deployments (
   note TEXT,
   error TEXT,
   source_snapshot JSONB NOT NULL,
+  idempotency_key TEXT,
+  idempotency_request_hash TEXT,
   bundle JSONB,
   manifest JSONB,
   manifest_sha256 TEXT,
@@ -103,6 +105,10 @@ CREATE INDEX workspace_deployments_workspace_idx
 CREATE UNIQUE INDEX workspace_deployments_one_active_idx
   ON workspace_deployments (workspace_id)
   WHERE status = 'active';
+
+CREATE UNIQUE INDEX workspace_deployments_idempotency_idx
+  ON workspace_deployments (workspace_id, idempotency_key)
+  WHERE idempotency_key IS NOT NULL;
 
 ALTER TABLE workspaces
   ADD CONSTRAINT fk_workspaces_active_deployment

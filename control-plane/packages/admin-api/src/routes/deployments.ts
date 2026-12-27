@@ -11,6 +11,7 @@ import {
 const deploySchema = z.object({
   expectedDraftRevision: z.number().int().nonnegative().optional(),
   note: z.string().max(1000).optional(),
+  idempotencyKey: z.string().trim().min(1).max(200).optional(),
 });
 
 export function deploymentRoutes(deps: DeploymentDeps): Hono<AdminEnv> {
@@ -40,11 +41,19 @@ export function deploymentRoutes(deps: DeploymentDeps): Hono<AdminEnv> {
         400
       );
     }
-    const result = await deployWorkspace(
-      deps,
-      c.get('auth').workspaceId,
-      parsed.data
-    );
+    const headerKey = c.req.header('idempotency-key')?.trim() || undefined;
+    const bodyKey = parsed.data.idempotencyKey;
+    if (headerKey && bodyKey && headerKey !== bodyKey) {
+      return c.json({ error: 'idempotency_key_mismatch' }, 400);
+    }
+    const idempotencyKey = headerKey ?? bodyKey;
+    if (idempotencyKey && idempotencyKey.length > 200) {
+      return c.json({ error: 'idempotency_key_invalid' }, 400);
+    }
+    const result = await deployWorkspace(deps, c.get('auth').workspaceId, {
+      ...parsed.data,
+      ...(idempotencyKey ? { idempotencyKey } : {}),
+    });
     if (!result.ok) {
       return c.json(
         {
@@ -57,7 +66,10 @@ export function deploymentRoutes(deps: DeploymentDeps): Hono<AdminEnv> {
         result.status as any
       );
     }
-    return c.json({ data: result.deployment }, 201);
+    return c.json(
+      { data: result.deployment },
+      result.inProgress ? 202 : result.replayed ? 200 : 201
+    );
   });
 
   return app;
