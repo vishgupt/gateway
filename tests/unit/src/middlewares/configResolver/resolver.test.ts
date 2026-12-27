@@ -2,6 +2,12 @@ import { Hono } from 'hono';
 import { createHash } from 'crypto';
 import { createConfigResolver } from '../../../../../src/middlewares/configResolver';
 import { httpConfigSyncClient } from '../../../../../src/middlewares/configResolver/client';
+import { createArtifactStore } from '../../../../../src/middlewares/configResolver/store';
+import {
+  artifactKey,
+  manifestKey,
+} from '../../../../../src/middlewares/configResolver/keys';
+import { createMemorySharedConfigCache } from '../../../../helpers/memorySharedConfigCache';
 import {
   artifactDescriptor,
   setupTestSigningEnv,
@@ -26,9 +32,9 @@ const mockedClient = httpConfigSyncClient as unknown as {
   reportSync: jest.Mock;
 };
 
-function makeApp(pollIntervalMs = 60000) {
+function makeApp(pollIntervalMs = 60000, sharedCache: any = null) {
   const app = new Hono();
-  const resolver = createConfigResolver({ pollIntervalMs });
+  const resolver = createConfigResolver({ pollIntervalMs, sharedCache });
   app.use('/v1/*', resolver);
   app.post('/v1/test', (c) =>
     c.json({
@@ -342,6 +348,160 @@ describe('configResolver (version-based)', () => {
       headers: { 'x-portkey-api-key': 'pk_two' },
     });
     expect(second.status).toBe(200);
+    expect(mockedClient.bootstrap).toHaveBeenCalledTimes(1);
+  });
+  async function seedSharedCache(workspaceId: string, version: number) {
+    const shared = createMemorySharedConfigCache();
+    const keyArtifact = {
+      keyId: 'key-1',
+      keyHash: sha('pk_shared'),
+      status: 'active',
+      defaultRoutingConfigId: 'cfg-1',
+      policies: {
+        rules: [
+          {
+            ruleId: 'r-shared',
+            policyId: 'p-shared',
+            scope: 'key',
+            metric: 'requests',
+            window: 'minute',
+            limit: 5,
+          },
+        ],
+      },
+    };
+    const rcfg = {
+      routingConfigId: 'cfg-1',
+      config: { provider: 'openai', apiKey: 'sk-shared' },
+    };
+    const gs = { gatewaySettings: {}, policies: { rules: [] } };
+    const price = {
+      schemaVersion: 1,
+      workspaceId,
+      artifactVersion: version,
+      prices: [
+        {
+          provider: 'openai',
+          model: 'gpt-4o',
+          inputCostPerMillion: 1,
+          outputCostPerMillion: 2,
+        },
+      ],
+    };
+    const manifest = manifestFor(workspaceId, version, {
+      'key:key-1': keyArtifact,
+      'rcfg:cfg-1': rcfg,
+      gs,
+      price,
+    });
+    const store = createArtifactStore(shared);
+    await store.set(
+      manifestKey(workspaceId, version),
+      signedTestManifest(manifest)
+    );
+    await store.set(artifactKey('key', 'key-1', version), keyArtifact);
+    await store.set(artifactKey('rcfg', 'cfg-1', version), rcfg);
+    await store.set(artifactKey('gs', workspaceId, version), gs);
+    await store.set(artifactKey('price', workspaceId, version), price);
+    await shared.setKeyDirectory(keyArtifact.keyHash, {
+      workspaceId,
+      keyId: keyArtifact.keyId,
+      version,
+    });
+    await shared.setConfigDirectory('cfg-1', { workspaceId, version });
+    await shared.setVersion(workspaceId, version);
+    await shared.addWorkspaces([workspaceId]);
+    return shared;
+  }
+
+  it('resolves a cold pod from shared Redis cache without bootstrap', async () => {
+    const shared = await seedSharedCache('ws-shared', 1);
+    const app = makeApp(60000, shared);
+    const res = await app.request('/v1/test', {
+      method: 'POST',
+      headers: { 'x-portkey-api-key': 'pk_shared' },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.resolved).toEqual({ provider: 'openai', apiKey: 'sk-shared' });
+    expect(body.policy.workspaceId).toBe('ws-shared');
+    expect(body.policy.rules[0].ruleId).toBe('r-shared');
+    expect(mockedClient.bootstrap).not.toHaveBeenCalled();
+  });
+
+  it('resolves config-id-only cold requests from shared directory', async () => {
+    const shared = await seedSharedCache('ws-shared-cfg', 1);
+    const app = makeApp(60000, shared);
+    const res = await app.request('/v1/test', {
+      method: 'POST',
+      headers: { 'x-portkey-config': 'cfg-1' },
+    });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as any).resolved).toEqual({
+      provider: 'openai',
+      apiKey: 'sk-shared',
+    });
+    expect(mockedClient.bootstrap).not.toHaveBeenCalled();
+  });
+
+  it('falls back to bootstrap when shared Redis cache is unavailable', async () => {
+    const failing: any = {};
+    for (const method of [
+      'getJson',
+      'setJson',
+      'delete',
+      'addWorkspaces',
+      'removeWorkspace',
+      'listWorkspaces',
+      'setVersion',
+      'getVersion',
+      'deleteVersion',
+      'setKeyDirectory',
+      'getKeyDirectory',
+      'deleteKeyDirectory',
+      'setConfigDirectory',
+      'getConfigDirectory',
+      'deleteConfigDirectory',
+      'acquireLeader',
+      'publishInvalidation',
+      'close',
+    ]) {
+      failing[method] = jest.fn().mockRejectedValue(new Error('redis down'));
+    }
+    const keyArtifact = {
+      keyId: 'key-down',
+      keyHash: sha('pk_down'),
+      status: 'active',
+      defaultRoutingConfigId: 'cfg-down',
+    };
+    const rcfg = {
+      routingConfigId: 'cfg-down',
+      config: { provider: 'openai' },
+    };
+    const manifest = manifestFor('ws-down', 1, {
+      'key:key-down': keyArtifact,
+      'rcfg:cfg-down': rcfg,
+    });
+    mockedClient.bootstrap.mockResolvedValueOnce({
+      status: 200,
+      data: {
+        workspaceId: 'ws-down',
+        version: 1,
+        keyId: 'key-down',
+        signedManifest: signedTestManifest(manifest),
+        artifacts: {
+          key: keyArtifact,
+          keys: { 'key-down': keyArtifact },
+          routingConfig: rcfg,
+        },
+      },
+    });
+    const app = makeApp(60000, failing);
+    const res = await app.request('/v1/test', {
+      method: 'POST',
+      headers: { 'x-portkey-api-key': 'pk_down' },
+    });
+    expect(res.status).toBe(200);
     expect(mockedClient.bootstrap).toHaveBeenCalledTimes(1);
   });
 });

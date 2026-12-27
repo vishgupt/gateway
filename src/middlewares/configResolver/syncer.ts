@@ -6,6 +6,7 @@ import {
   SyncContext,
 } from './client';
 import { ArtifactStoreLike } from './store';
+import { getSharedConfigCache, SharedConfigCacheLike } from './sharedCache';
 import { artifactKey, artifactRefId, manifestKey } from './keys';
 import {
   ManifestArtifactDescriptor,
@@ -29,6 +30,7 @@ export interface SyncerOptions {
   pollIntervalMs: number;
   now?: () => number;
   instanceId?: string;
+  sharedCache?: SharedConfigCacheLike | null;
 }
 
 export class WorkspaceSyncer {
@@ -36,11 +38,16 @@ export class WorkspaceSyncer {
   private keyMap = new Map<string, { workspaceId: string; keyId: string }>();
   private now: () => number;
   private instanceId: string;
+  private sharedCache: SharedConfigCacheLike | null;
 
   constructor(private opts: SyncerOptions) {
     this.now = opts.now ?? (() => Date.now());
     const envId = (globalThis as any)?.process?.env?.DATA_PLANE_INSTANCE_ID;
     this.instanceId = opts.instanceId ?? envId ?? randomUUID();
+    this.sharedCache =
+      opts.sharedCache !== undefined
+        ? opts.sharedCache
+        : getSharedConfigCache();
   }
 
   getInstanceId() {
@@ -61,12 +68,203 @@ export class WorkspaceSyncer {
     this.keyMap.set(hash, info);
   }
 
-  private indexKeyArtifact(workspaceId: string, artifact: any) {
+  private async indexKeyArtifact(
+    workspaceId: string,
+    artifact: any,
+    version: number
+  ) {
     if (!artifact?.keyId || !artifact?.keyHash) return;
-    this.rememberKey(artifact.keyHash, {
+    const oldHashes = Array.from(this.keyMap.entries())
+      .filter(
+        ([hash, info]) =>
+          info.workspaceId === workspaceId &&
+          info.keyId === artifact.keyId &&
+          hash !== artifact.keyHash
+      )
+      .map(([hash]) => hash);
+    for (const hash of oldHashes) {
+      this.keyMap.delete(hash);
+      if (this.sharedCache) {
+        try {
+          await this.sharedCache.deleteKeyDirectory(hash);
+        } catch {
+          // best effort
+        }
+      }
+    }
+    this.keyMap.set(artifact.keyHash, {
       workspaceId,
       keyId: artifact.keyId,
     });
+    if (this.sharedCache) {
+      try {
+        await this.sharedCache.setKeyDirectory(artifact.keyHash, {
+          workspaceId,
+          keyId: artifact.keyId,
+          version,
+        });
+      } catch {
+        // best effort
+      }
+    }
+  }
+
+  private async syncSharedDirectories(
+    workspaceId: string,
+    manifest: WorkspaceManifest,
+    version: number,
+    publish: boolean
+  ) {
+    if (!this.sharedCache) return;
+    try {
+      const currentHashes = new Set(
+        Array.from(this.keyMap.entries())
+          .filter(([, info]) => info.workspaceId === workspaceId)
+          .map(([hash]) => hash)
+      );
+      const storedHashes =
+        await this.sharedCache.listKeyDirectoryHashes(workspaceId);
+      for (const hash of storedHashes) {
+        if (!currentHashes.has(hash)) {
+          await this.sharedCache.deleteKeyDirectory(hash);
+        }
+      }
+      const nextConfigIds = new Set(Object.keys(manifest.routingConfigs ?? {}));
+      const storedConfigIds =
+        await this.sharedCache.listConfigDirectoryIds(workspaceId);
+      for (const id of storedConfigIds) {
+        if (!nextConfigIds.has(id)) {
+          await this.sharedCache.deleteConfigDirectory(id);
+        }
+      }
+      for (const id of nextConfigIds) {
+        await this.sharedCache.setConfigDirectory(id, {
+          workspaceId,
+          version,
+        });
+      }
+      await this.sharedCache.setVersion(workspaceId, version);
+      await this.sharedCache.addWorkspaces([workspaceId]);
+      if (publish) {
+        await this.sharedCache.publishInvalidation(workspaceId, version);
+      }
+    } catch {
+      // shared cache is disposable; keep serving from local state
+    }
+  }
+
+  private async reconcileWorkspaceState(
+    workspaceId: string,
+    manifest: WorkspaceManifest,
+    version: number
+  ) {
+    for (const [hash, info] of Array.from(this.keyMap.entries())) {
+      if (
+        info.workspaceId === workspaceId &&
+        !(info.keyId in (manifest.keys ?? {}))
+      ) {
+        this.keyMap.delete(hash);
+      }
+    }
+    await this.syncSharedDirectories(workspaceId, manifest, version, true);
+  }
+
+  async resolveSharedDirectory(input: {
+    keyHash?: string;
+    routingConfigId?: string;
+  }): Promise<{ workspaceId: string; keyId?: string; version: number } | null> {
+    if (!this.sharedCache) return null;
+    try {
+      if (input.keyHash) {
+        const entry = await this.sharedCache.getKeyDirectory(input.keyHash);
+        if (entry) return entry;
+      }
+      if (input.routingConfigId) {
+        const entry = await this.sharedCache.getConfigDirectory(
+          input.routingConfigId
+        );
+        if (entry) {
+          return {
+            workspaceId: entry.workspaceId,
+            version: entry.version,
+          };
+        }
+      }
+    } catch {
+      // fall through to bootstrap
+    }
+    return null;
+  }
+
+  async hydrateWorkspaceFromCache(
+    workspaceId: string,
+    version?: number,
+    ctx?: SyncContext
+  ): Promise<boolean> {
+    if (!this.sharedCache) return false;
+    try {
+      const target =
+        version ?? (await this.sharedCache.getVersion(workspaceId));
+      if (!target) return false;
+      const existing = this.snapshots.get(workspaceId);
+      if (existing && existing.version >= target) return true;
+
+      const signedManifest = await this.opts.store.get<SignedManifest>(
+        manifestKey(workspaceId, target)
+      );
+      if (!signedManifest) return false;
+      const manifestSha256 = this.verifyManifest(
+        signedManifest,
+        workspaceId,
+        target
+      );
+      const manifest = signedManifest.manifest;
+      const refs = this.collectRefs(manifest);
+      const artifacts: Record<string, any> = {};
+      for (const ref of refs) {
+        const key = artifactRefId(ref);
+        const artifact = await this.opts.store.get(
+          artifactKey(ref.type, ref.id, ref.version)
+        );
+        if (artifact === null || artifact === undefined) return false;
+        const descriptor = this.descriptorForRef(manifest, ref);
+        if (!descriptor || !verifyArtifactHash(artifact, descriptor)) {
+          return false;
+        }
+        artifacts[key] = artifact;
+      }
+
+      for (const ref of refs) {
+        if (ref.type !== 'key') continue;
+        const artifact = artifacts[artifactRefId(ref)];
+        await this.indexKeyArtifact(workspaceId, artifact, target);
+      }
+      for (const [hash, info] of Array.from(this.keyMap.entries())) {
+        if (
+          info.workspaceId === workspaceId &&
+          !(info.keyId in (manifest.keys ?? {}))
+        ) {
+          this.keyMap.delete(hash);
+        }
+      }
+      await this.syncSharedDirectories(workspaceId, manifest, target, false);
+
+      this.snapshots.set(workspaceId, {
+        version: target,
+        signedManifest,
+        manifest,
+        lastCheckedAt: this.now(),
+      });
+      await this.reportSync(ctx, {
+        workspaceId,
+        version: target,
+        manifestSha256,
+        status: 'applied',
+      });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   getKeyInfo(hash: string) {
@@ -181,7 +379,7 @@ export class WorkspaceSyncer {
         artifactKey('key', keyId, descriptor.version),
         artifact
       );
-      this.indexKeyArtifact(data.workspaceId, artifact);
+      await this.indexKeyArtifact(data.workspaceId, artifact, data.version);
     }
     if (data.artifacts.routingConfig) {
       const routingConfigId = data.artifacts.routingConfig.routingConfigId;
@@ -204,18 +402,34 @@ export class WorkspaceSyncer {
       );
     }
 
-    this.snapshots.set(data.workspaceId, {
-      version: data.version,
-      signedManifest: data.signedManifest,
-      manifest,
-      lastCheckedAt: this.now(),
-    });
     if (keyHash && data.keyId) {
       this.rememberKey(keyHash, {
         workspaceId: data.workspaceId,
         keyId: data.keyId,
       });
     }
+    await this.reconcileWorkspaceState(
+      data.workspaceId,
+      manifest,
+      data.version
+    );
+    if (keyHash && data.keyId && this.sharedCache) {
+      try {
+        await this.sharedCache.setKeyDirectory(keyHash, {
+          workspaceId: data.workspaceId,
+          keyId: data.keyId,
+          version: data.version,
+        });
+      } catch {
+        // best effort
+      }
+    }
+    this.snapshots.set(data.workspaceId, {
+      version: data.version,
+      signedManifest: data.signedManifest,
+      manifest,
+      lastCheckedAt: this.now(),
+    });
     await this.reportSync(ctx, {
       workspaceId: data.workspaceId,
       version: data.version,
@@ -325,15 +539,7 @@ export class WorkspaceSyncer {
           artifact
         );
         if (ref.type === 'key' && artifact) {
-          this.indexKeyArtifact(workspaceId, artifact);
-        }
-      }
-      for (const [hash, info] of Array.from(this.keyMap.entries())) {
-        if (
-          info.workspaceId === workspaceId &&
-          !(info.keyId in (manifest.keys ?? {}))
-        ) {
-          this.keyMap.delete(hash);
+          await this.indexKeyArtifact(workspaceId, artifact, version);
         }
       }
       await this.opts.store.set(
@@ -347,6 +553,7 @@ export class WorkspaceSyncer {
         manifest,
         lastCheckedAt: now,
       });
+      await this.reconcileWorkspaceState(workspaceId, manifest, version);
       await this.reportSync(ctx, {
         workspaceId,
         version,
@@ -365,10 +572,32 @@ export class WorkspaceSyncer {
     }
   }
 
-  private evictWorkspace(workspaceId: string) {
+  private async evictWorkspace(workspaceId: string) {
     this.snapshots.delete(workspaceId);
     for (const [hash, info] of Array.from(this.keyMap.entries())) {
       if (info.workspaceId === workspaceId) this.keyMap.delete(hash);
+    }
+    if (!this.sharedCache) return;
+    try {
+      await this.sharedCache.deleteWorkspace(workspaceId);
+    } catch {
+      // shared cache is disposable
+    }
+  }
+
+  async refreshLocalFromSharedCache(ctx?: SyncContext): Promise<void> {
+    if (!this.sharedCache) return;
+    for (const [workspaceId, snapshot] of Array.from(
+      this.snapshots.entries()
+    )) {
+      try {
+        const target = await this.sharedCache.getVersion(workspaceId);
+        if (target !== null && target > snapshot.version) {
+          await this.hydrateWorkspaceFromCache(workspaceId, target, ctx);
+        }
+      } catch {
+        // keep local snapshot; retry next tick
+      }
     }
   }
 
@@ -382,7 +611,7 @@ export class WorkspaceSyncer {
       ]);
       const remote = versions[workspaceId] as number | undefined;
       if (remote === undefined || remote === null) {
-        this.evictWorkspace(workspaceId);
+        await this.evictWorkspace(workspaceId);
         return;
       }
       if (remote > snapshot.version) {
@@ -397,31 +626,87 @@ export class WorkspaceSyncer {
   }
 
   async pollDue(ctx: SyncContext): Promise<void> {
-    const due = Array.from(this.snapshots.entries())
-      .filter(
-        ([, snap]) =>
-          this.now() - snap.lastCheckedAt >= this.opts.pollIntervalMs
-      )
-      .map(([ws]) => ws);
+    let leader = true;
+    if (this.sharedCache) {
+      try {
+        leader = await this.sharedCache.acquireLeader(
+          this.instanceId,
+          Math.max(this.opts.pollIntervalMs * 3, 15000)
+        );
+      } catch {
+        // Redis is unavailable; fall back to local pulling so config stays fresh
+        leader = true;
+      }
+    }
+    if (!leader) {
+      await this.refreshLocalFromSharedCache(ctx);
+      return;
+    }
+
+    const workspaces = new Set(this.snapshots.keys());
+    if (this.sharedCache) {
+      try {
+        for (const ws of await this.sharedCache.listWorkspaces()) {
+          workspaces.add(ws);
+        }
+      } catch {
+        // use locally known workspaces
+      }
+    }
+    const due = Array.from(workspaces).filter((ws) => {
+      const snap = this.snapshots.get(ws);
+      return (
+        !snap || this.now() - snap.lastCheckedAt >= this.opts.pollIntervalMs
+      );
+    });
     if (!due.length) return;
+
     try {
       const versions = await this.opts.client.fetchDeployments(ctx, due);
       for (const ws of due) {
         const snap = this.snapshots.get(ws);
-        if (!snap) continue;
         const remote = versions[ws] as number | undefined;
         if (remote === undefined || remote === null) {
-          this.evictWorkspace(ws);
+          if (snap) {
+            await this.evictWorkspace(ws);
+          } else if (this.sharedCache) {
+            try {
+              await this.sharedCache.deleteWorkspace(ws);
+            } catch {
+              // best effort
+            }
+          }
           continue;
         }
-        if (remote > snap.version) {
+        if (snap && remote <= snap.version) {
+          snap.lastCheckedAt = this.now();
+          continue;
+        }
+        if (!snap) {
+          if (this.sharedCache) {
+            try {
+              const cachedVersion = await this.sharedCache.getVersion(ws);
+              if (
+                cachedVersion === remote &&
+                (await this.hydrateWorkspaceFromCache(ws, remote, ctx))
+              ) {
+                continue;
+              }
+            } catch {
+              // fall through to control-plane apply
+            }
+          }
           try {
             await this.applyDeployment(ws, remote, ctx);
           } catch {
-            // NACK already reported; keep last-known-good snapshot
+            // NACK already reported; keep shared/local state untouched
           }
-        } else {
-          snap.lastCheckedAt = this.now();
+          continue;
+        }
+        try {
+          await this.applyDeployment(ws, remote, ctx);
+        } catch {
+          // NACK already reported; keep last-known-good snapshot
         }
       }
     } catch {

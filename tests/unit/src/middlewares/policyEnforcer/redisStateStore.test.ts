@@ -1,3 +1,4 @@
+import Redis from 'ioredis';
 import { createRedisPolicyStateStore } from '../../../../../src/middlewares/policyEnforcer/redisStateStore';
 
 const REDIS_URL = process.env.TEST_REDIS_URL;
@@ -45,5 +46,21 @@ describe('createRedisPolicyStateStore', () => {
     await store.addSpend(key, 1.25, windowStart, 60000);
     await store.addSpend(key, 2.5, windowStart, 60000);
     expect(await store.getSpend(key, windowStart)).toBe(3.75);
+  });
+  it('stores counters in the policy namespace separate from config cache', async () => {
+    if (!store || !REDIS_URL) return;
+    const key = `test-ns-${Date.now()}`;
+    await store.consumeRequest(key, { limit: 2, windowMs: 60000 });
+    await store.addSpend(key, 1.25, 1700000000000, 60000);
+    const client = new Redis(REDIS_URL);
+    try {
+      const rateKeys = await client.keys(`policy:rate:{${key}}:*`);
+      const spendKeys = await client.keys(`policy:spend:{${key}}:*`);
+      expect(rateKeys).toHaveLength(2);
+      expect(spendKeys).toHaveLength(1);
+      expect(await client.keys(`config:sync:*${key}*`)).toEqual([]);
+    } finally {
+      await client.quit();
+    }
   });
 });

@@ -3,8 +3,13 @@ import { env } from 'hono/adapter';
 import { createHash } from 'crypto';
 import { HEADER_KEYS } from '../../globals';
 import { ConfigSyncClient, SyncContext, httpConfigSyncClient } from './client';
-import { ArtifactStoreLike, defaultArtifactStore } from './store';
+import {
+  ArtifactStoreLike,
+  createArtifactStore,
+  defaultArtifactStore,
+} from './store';
 import { WorkspaceSyncer } from './syncer';
+import { getSharedConfigCache, SharedConfigCacheLike } from './sharedCache';
 import { artifactKey } from './keys';
 
 function parseInlineConfig(configHeader?: string): boolean {
@@ -37,11 +42,20 @@ export interface ResolverOptions {
   syncer?: WorkspaceSyncer;
   now?: () => number;
   pollIntervalMs?: number;
+  sharedCache?: SharedConfigCacheLike | null;
 }
 
 export function createConfigResolver(options: ResolverOptions = {}) {
   const client = options.client ?? httpConfigSyncClient;
-  const store = options.store ?? defaultArtifactStore;
+  const sharedCache =
+    options.sharedCache !== undefined
+      ? options.sharedCache
+      : getSharedConfigCache();
+  const store =
+    options.store ??
+    (options.sharedCache !== undefined
+      ? createArtifactStore(sharedCache)
+      : defaultArtifactStore);
   const pollIntervalMs =
     options.pollIntervalMs ?? Number(globalEnv('CONFIG_SYNC_POLL_MS') || 45000);
   const syncer =
@@ -51,6 +65,7 @@ export function createConfigResolver(options: ResolverOptions = {}) {
       store,
       pollIntervalMs,
       now: options.now,
+      sharedCache,
     });
 
   const middleware = async (c: Context, next: any) => {
@@ -81,6 +96,25 @@ export function createConfigResolver(options: ResolverOptions = {}) {
       let keyInfo = keyHash ? syncer.getKeyInfo(keyHash) : undefined;
       let workspaceId = keyInfo?.workspaceId;
       if (!workspaceId) {
+        const directory = await syncer.resolveSharedDirectory({
+          keyHash,
+          routingConfigId,
+        });
+        if (directory) {
+          const hydrated = await syncer.hydrateWorkspaceFromCache(
+            directory.workspaceId,
+            directory.version,
+            ctx
+          );
+          if (hydrated) {
+            workspaceId = directory.workspaceId;
+            if (directory.keyId && keyHash) {
+              keyInfo = { workspaceId, keyId: directory.keyId };
+            }
+          }
+        }
+      }
+      if (!workspaceId) {
         const boot = await client.bootstrap(ctx, {
           apiKey,
           routingConfigId,
@@ -105,7 +139,15 @@ export function createConfigResolver(options: ResolverOptions = {}) {
         return c.json({ status: 'failure', error: 'workspace_not_found' }, 404);
       }
 
-      const snapshot = syncer.getSnapshot(workspaceId);
+      let snapshot = syncer.getSnapshot(workspaceId);
+      if (!snapshot) {
+        const hydrated = await syncer.hydrateWorkspaceFromCache(
+          workspaceId,
+          undefined,
+          ctx
+        );
+        snapshot = hydrated ? syncer.getSnapshot(workspaceId) : null;
+      }
       if (!snapshot) {
         return c.json({ status: 'failure', error: 'manifest_not_found' }, 503);
       }
@@ -207,6 +249,7 @@ export const defaultSyncer = new WorkspaceSyncer({
   client: httpConfigSyncClient,
   store: defaultArtifactStore,
   pollIntervalMs: Number(globalEnv('CONFIG_SYNC_POLL_MS') || 45000),
+  sharedCache: getSharedConfigCache(),
 });
 
 export const configResolver = createConfigResolver({ syncer: defaultSyncer });

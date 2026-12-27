@@ -1,5 +1,6 @@
 import { WorkspaceSyncer } from '../../../../../src/middlewares/configResolver/syncer';
 import { createArtifactStore } from '../../../../../src/middlewares/configResolver/store';
+import { createMemorySharedConfigCache } from '../../../../helpers/memorySharedConfigCache';
 import {
   artifactDescriptor,
   setupTestSigningEnv,
@@ -244,5 +245,141 @@ describe('WorkspaceSyncer', () => {
       workspaceId: 'ws-keys',
       keyId: 'k3',
     });
+  });
+  it('elects one leader and updates followers from shared Redis cache', async () => {
+    let now = 1000;
+    const shared = createMemorySharedConfigCache();
+    const leaderClient = makeClient();
+    const followerClient = makeClient();
+    const leader = new WorkspaceSyncer({
+      client: leaderClient,
+      store: createArtifactStore(shared),
+      pollIntervalMs: 100,
+      now: () => now,
+      sharedCache: shared,
+      instanceId: 'leader-1',
+    });
+    const follower = new WorkspaceSyncer({
+      client: followerClient,
+      store: createArtifactStore(shared),
+      pollIntervalMs: 100,
+      now: () => now,
+      sharedCache: shared,
+      instanceId: 'follower-1',
+    });
+    const key1 = { keyId: 'k1', keyHash: 'h1', status: 'active' };
+    const rcfg1 = { routingConfigId: 'cfg-1', config: { provider: 'openai' } };
+    const m1 = manifest('ws-shared', 1, {
+      'key:k1': key1,
+      'rcfg:cfg-1': rcfg1,
+    });
+    const boot = {
+      workspaceId: 'ws-shared',
+      version: 1,
+      signedManifest: signedTestManifest(m1),
+      artifacts: { keys: { k1: key1 }, routingConfig: rcfg1 },
+    };
+    await leader.seedFromBootstrap(boot);
+    await follower.seedFromBootstrap(boot);
+
+    now = 2000;
+    const rcfg2 = {
+      routingConfigId: 'cfg-1',
+      config: { provider: 'openai', apiKey: 'new' },
+    };
+    const gs2 = { gatewaySettings: {}, policies: { rules: [] } };
+    const price2 = { prices: [] };
+    const m2 = manifest('ws-shared', 2, {
+      'key:k1': key1,
+      'rcfg:cfg-1': rcfg2,
+      gs: gs2,
+      'price:price2': price2,
+    });
+    leaderClient.fetchDeployments.mockResolvedValueOnce({ 'ws-shared': 2 });
+    leaderClient.fetchManifest.mockResolvedValueOnce(signedTestManifest(m2));
+    leaderClient.fetchArtifactsBatch.mockResolvedValueOnce({
+      'key:k1:2': key1,
+      'rcfg:cfg-1:2': rcfg2,
+      'gs:ws-shared:2': gs2,
+      'price:ws-shared:2': price2,
+    });
+    await leader.pollDue(ctx);
+    expect(leader.getSnapshot('ws-shared')?.version).toBe(2);
+    expect(shared.versions.get('ws-shared')).toBe(2);
+    expect(shared.keyDirs.get('h1')).toEqual({
+      workspaceId: 'ws-shared',
+      keyId: 'k1',
+      version: 2,
+    });
+
+    await follower.pollDue(ctx);
+    expect(follower.getSnapshot('ws-shared')?.version).toBe(2);
+    expect(followerClient.fetchDeployments).not.toHaveBeenCalled();
+  });
+
+  it('hydrates a cold pod from shared cache directories without control plane', async () => {
+    let now = 1000;
+    const shared = createMemorySharedConfigCache();
+    const writerClient = makeClient();
+    const writer = new WorkspaceSyncer({
+      client: writerClient,
+      store: createArtifactStore(shared),
+      pollIntervalMs: 100,
+      now: () => now,
+      sharedCache: shared,
+      instanceId: 'writer',
+    });
+    const key1 = { keyId: 'k1', keyHash: 'h1', status: 'active' };
+    const rcfg1 = { routingConfigId: 'cfg-1', config: { provider: 'openai' } };
+    const gs1 = { gatewaySettings: {}, policies: { rules: [] } };
+    const price1 = { prices: [] };
+    const m1 = manifest('ws-cold', 1, {
+      'key:k1': key1,
+      'rcfg:cfg-1': rcfg1,
+      gs: gs1,
+      price: price1,
+    });
+    await writer.seedFromBootstrap({
+      workspaceId: 'ws-cold',
+      version: 1,
+      signedManifest: signedTestManifest(m1),
+      artifacts: {
+        keys: { k1: key1 },
+        routingConfig: rcfg1,
+        gatewaySettings: gs1,
+        prices: price1,
+      },
+    });
+
+    const coldClient = makeClient();
+    const cold = new WorkspaceSyncer({
+      client: coldClient,
+      store: createArtifactStore(shared),
+      pollIntervalMs: 100,
+      now: () => now,
+      sharedCache: shared,
+      instanceId: 'cold',
+    });
+    const directory = await cold.resolveSharedDirectory({ keyHash: 'h1' });
+    expect(directory).toEqual({
+      workspaceId: 'ws-cold',
+      keyId: 'k1',
+      version: 1,
+    });
+    expect(
+      await cold.hydrateWorkspaceFromCache(
+        directory!.workspaceId,
+        directory!.version,
+        ctx
+      )
+    ).toBe(true);
+    expect(cold.getKeyInfo('h1')).toEqual({
+      workspaceId: 'ws-cold',
+      keyId: 'k1',
+    });
+    expect(cold.getSnapshot('ws-cold')?.version).toBe(1);
+    expect(coldClient.fetchDeployments).not.toHaveBeenCalled();
+    expect(coldClient.fetchManifest).not.toHaveBeenCalled();
+    expect(coldClient.bootstrap).not.toHaveBeenCalled();
   });
 });

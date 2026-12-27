@@ -70,7 +70,7 @@ export function createRedisPolicyStateStore(redisUrl: string) {
     units: number,
     mode: 'peek' | 'consume' | 'add'
   ) => {
-    const keys = [`rate:{${key}}:tokens`, `rate:{${key}}:refill`];
+    const keys = [`policy:rate:{${key}}:tokens`, `policy:rate:{${key}}:refill`];
     const ttlMs = Math.max(windowMs * 3, 1000);
     const resp: any = await client.eval(
       TOKEN_BUCKET_LUA,
@@ -103,12 +103,12 @@ export function createRedisPolicyStateStore(redisUrl: string) {
       await runTokenBucket(key, limit, windowMs, tokens, 'add');
     },
     async getSpend(key, windowStartMs) {
-      const raw = await client.get(`spend:{${key}}:${windowStartMs}`);
+      const raw = await client.get(`policy:spend:{${key}}:${windowStartMs}`);
       return raw === null ? 0 : Number(raw) || 0;
     },
     async addSpend(key, amount, windowStartMs, ttlMs) {
       if (!Number.isFinite(amount) || amount <= 0) return;
-      const spendKey = `spend:{${key}}:${windowStartMs}`;
+      const spendKey = `policy:spend:{${key}}:${windowStartMs}`;
       const tx = client.multi();
       tx.incrbyfloat(spendKey, amount);
       tx.pexpire(spendKey, Math.max(ttlMs, 1000));

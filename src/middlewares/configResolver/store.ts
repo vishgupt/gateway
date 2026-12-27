@@ -1,30 +1,46 @@
-import { getConfigCache } from '../../shared/services/cache';
-
-const memory = new Map<string, any>();
-const NS = 'sync';
+import { getSharedConfigCache, SharedConfigCacheLike } from './sharedCache';
 
 export interface ArtifactStoreLike {
   get<T = any>(key: string): Promise<T | null>;
   set<T = any>(key: string, value: T): Promise<void>;
+  delete?(key: string): Promise<void>;
 }
 
-export function createArtifactStore(): ArtifactStoreLike {
+export function createArtifactStore(
+  cache: SharedConfigCacheLike | null = getSharedConfigCache()
+): ArtifactStoreLike {
+  const memory = new Map<string, any>();
   return {
     async get<T = any>(key: string): Promise<T | null> {
       if (memory.has(key)) return memory.get(key) as T;
+      if (!cache) return null;
       try {
-        const cache = getConfigCache();
-        return (await cache.get<T>(key, NS)) ?? null;
+        const value = await cache.getJson<T>(key);
+        if (value !== null && value !== undefined) {
+          memory.set(key, value);
+          return value;
+        }
+        return null;
       } catch {
         return null;
       }
     },
     async set<T = any>(key: string, value: T): Promise<void> {
       memory.set(key, value);
+      if (!cache) return;
       try {
-        await getConfigCache().set(key, value, { namespace: NS });
+        await cache.setJson(key, value);
       } catch {
         // shared cache unavailable; memory cache suffices
+      }
+    },
+    async delete(key: string): Promise<void> {
+      memory.delete(key);
+      if (!cache) return;
+      try {
+        await cache.delete(key);
+      } catch {
+        // best effort; stale immutable keys are not rewritten
       }
     },
   };
