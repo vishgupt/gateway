@@ -646,4 +646,85 @@ describe('workspace deployments', () => {
     );
     expect(rows.rows).toHaveLength(1);
   });
+  it('reconciles success when activation commit acknowledgement is lost', async () => {
+    if (!DB_URL) return;
+    const org = await pool.query(
+      "INSERT INTO organizations (name) VALUES ('ambiguous-org') RETURNING id"
+    );
+    const ws = await pool.query(
+      "INSERT INTO workspaces (org_id, name) VALUES ($1,'ambiguous-ws') RETURNING id",
+      [org.rows[0].id]
+    );
+    const workspaceId = ws.rows[0].id;
+    await createProviderRepo(pool).create(workspaceId, {
+      slug: '@openai',
+      provider_type: 'openai',
+      credentials: { api_key: 'sk-ambiguous' },
+    });
+    const cfg = await createRoutingConfigRepo(pool).create(workspaceId, {
+      slug: 'cfg',
+      config: { provider: '@openai' },
+    });
+    await createApiKeyRepo(pool).create(workspaceId, {
+      name: 'key',
+      default_routing_config_id: cfg.id,
+    });
+
+    let connects = 0;
+    const flakyPool: any = {
+      query: (...args: any[]) => (pool as any).query(...args),
+      connect: async () => {
+        const client = await pool.connect();
+        const index = ++connects;
+        if (index === 2) {
+          return {
+            query: async (sql: string, params?: any[]) => {
+              const res = await client.query(sql, params);
+              if (String(sql).trim().toUpperCase() === 'COMMIT') {
+                throw new Error('connection lost after commit');
+              }
+              return res;
+            },
+            release: () => client.release(),
+          };
+        }
+        return client;
+      },
+    };
+    const baseStore = createDeploymentStore(createMemoryKeyValue());
+    const result = await deployWorkspace(
+      { pool: flakyPool, store: baseStore },
+      workspaceId,
+      { idempotencyKey: 'ambiguous-key' }
+    );
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.deployment.version).toBe(1);
+      expect(result.deployment.status).toBe('active');
+    }
+
+    const row = await pool.query(
+      `SELECT d.id, d.version, d.status, d.error, d.activated_at,
+              w.active_deployment_id, w.desired_deployment_id
+       FROM workspace_deployments d
+       JOIN workspaces w ON w.id = d.workspace_id
+       WHERE d.workspace_id = $1`,
+      [workspaceId]
+    );
+    expect(row.rows).toHaveLength(1);
+    expect(row.rows[0].status).toBe('active');
+    expect(row.rows[0].error).toBeNull();
+    expect(row.rows[0].activated_at).not.toBeNull();
+    expect(row.rows[0].active_deployment_id).toBe(row.rows[0].id);
+    expect(row.rows[0].desired_deployment_id).toBe(row.rows[0].id);
+    expect(await baseStore.getDeploymentVersion(workspaceId)).toBe(1);
+
+    const replay = await deployWorkspace(
+      { pool, store: baseStore },
+      workspaceId,
+      { idempotencyKey: 'ambiguous-key' }
+    );
+    expect(replay.ok).toBe(true);
+    if (replay.ok) expect(replay.deployment.version).toBe(1);
+  });
 });

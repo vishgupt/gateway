@@ -661,12 +661,56 @@ export async function deployWorkspace(
     return { ok: true, deployment: toSummary(activation.row) };
   } catch (err: any) {
     const message = err?.message ?? 'deploy_failed';
-    await deps.pool.query(
-      `UPDATE workspace_deployments
-       SET status = 'failed', error = $2
-       WHERE id = $1 AND status = 'pending'`,
-      [deploymentId, message]
-    );
+    let row: any;
+    try {
+      const state = await deps.pool.query(
+        `SELECT d.*,
+                w.active_deployment_id,
+                (SELECT COUNT(*)::int FROM deployment_sync_acks a
+                 WHERE a.workspace_id = d.workspace_id
+                   AND a.version = d.version
+                   AND a.status = 'applied') AS applied_count,
+                (SELECT COUNT(*)::int FROM deployment_sync_acks a
+                 WHERE a.workspace_id = d.workspace_id
+                   AND a.version = d.version
+                   AND a.status = 'failed') AS failed_count
+         FROM workspace_deployments d
+         JOIN workspaces w ON w.id = d.workspace_id
+         WHERE d.id = $1 AND d.workspace_id = $2`,
+        [deploymentId, workspaceId]
+      );
+      row = state.rows[0];
+    } catch (stateErr: any) {
+      return {
+        ok: false,
+        status: 503,
+        error: 'deployment_state_unknown',
+        message: stateErr?.message ?? message,
+      };
+    }
+
+    if (row?.activated_at) {
+      if (deps.store) {
+        try {
+          await deps.store.setDeploymentVersion(
+            workspaceId,
+            Number(row.version)
+          );
+        } catch (cacheErr) {
+          console.error('post-commit deployment pointer error', cacheErr);
+        }
+      }
+      return { ok: true, deployment: toSummary(row) };
+    }
+
+    if (row?.status === 'pending') {
+      await deps.pool.query(
+        `UPDATE workspace_deployments
+         SET status = 'failed', error = $2
+         WHERE id = $1 AND status = 'pending'`,
+        [deploymentId, message]
+      );
+    }
     await deps.pool
       .query(
         `UPDATE workspaces
@@ -675,11 +719,20 @@ export async function deployWorkspace(
         [workspaceId, deploymentId]
       )
       .catch(() => {});
+
+    if (row?.status === 'superseded') {
+      return {
+        ok: false,
+        status: 409,
+        error: 'deployment_superseded',
+        ...(row.error ? { message: row.error } : {}),
+      };
+    }
     return {
       ok: false,
       status: 422,
       error: 'deploy_failed',
-      message,
+      message: row?.error ?? message,
     };
   }
 }
