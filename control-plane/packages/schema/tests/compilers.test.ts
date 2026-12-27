@@ -45,6 +45,7 @@ describe('compilers', () => {
     const key = compileKeyArtifact({
       workspaceId: 'ws-1',
       keyId: 'k1',
+      keyHash: 'hash-k1',
       artifactVersion: 2,
       status: 'active',
       scopes: ['read'],
@@ -52,6 +53,7 @@ describe('compilers', () => {
     });
     expect(key).toMatchObject({
       keyId: 'k1',
+      keyHash: 'hash-k1',
       artifactVersion: 2,
       defaultRoutingConfigId: 'cfg-1',
       policies: { rules: [] },

@@ -32,6 +32,7 @@ export async function resolveBootstrap(
         keyId?: string;
         artifacts: {
           key?: any;
+          keys?: Record<string, any>;
           routingConfig?: any;
           gatewaySettings?: any;
           prices?: any;
@@ -112,27 +113,38 @@ export async function resolveBootstrap(
 
   const artifacts: {
     key?: any;
+    keys?: Record<string, any>;
     routingConfig?: any;
     gatewaySettings?: any;
     prices?: any;
   } = {};
 
+  const keyArtifacts: Record<string, any> = {};
+  for (const [kid, kv] of Object.entries<any>(manifest.keys ?? {})) {
+    const artifact = await getArtifactWithFallback(
+      deps.store,
+      deps.query,
+      workspaceId,
+      'key',
+      kid,
+      Number(kv)
+    );
+    if (artifact) keyArtifacts[kid] = artifact;
+  }
+
   if (keyId) {
     const kv = manifest.keys[keyId];
     if (kv !== undefined) {
-      artifacts.key = await getArtifactWithFallback(
-        deps.store,
-        deps.query,
-        workspaceId,
-        'key',
-        keyId,
-        kv
-      );
-      if (artifacts.key && artifacts.key.status !== 'active') {
+      artifacts.key = keyArtifacts[keyId];
+      if (!artifacts.key) {
+        return { status: 404, error: 'artifact_not_found' };
+      }
+      if (artifacts.key.status !== 'active') {
         return { status: 401, error: 'invalid_api_key' };
       }
     }
   }
+  if (Object.keys(keyArtifacts).length > 0) artifacts.keys = keyArtifacts;
 
   const routingConfigId =
     input.routingConfigId ?? artifacts.key?.defaultRoutingConfigId ?? null;

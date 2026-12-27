@@ -23,6 +23,7 @@ export interface BootstrapResponseData {
   keyId?: string;
   artifacts: {
     key?: any;
+    keys?: Record<string, any>;
     routingConfig?: any;
     gatewaySettings?: any;
     prices?: any;

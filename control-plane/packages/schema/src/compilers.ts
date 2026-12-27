@@ -46,6 +46,7 @@ export async function compileRoutingConfigArtifact(input: {
 export function compileKeyArtifact(input: {
   workspaceId: string;
   keyId: string;
+  keyHash?: string;
   artifactVersion: number;
   status: 'active' | 'revoked';
   scopes?: string[];
@@ -57,6 +58,7 @@ export function compileKeyArtifact(input: {
     schemaVersion: 1,
     workspaceId: input.workspaceId,
     keyId: input.keyId,
+    keyHash: input.keyHash ?? '',
     artifactVersion: input.artifactVersion,
     status: input.status,
     scopes: input.scopes ?? [],

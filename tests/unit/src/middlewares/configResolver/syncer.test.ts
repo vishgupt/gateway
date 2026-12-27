@@ -152,4 +152,68 @@ describe('WorkspaceSyncer', () => {
     expect(syncer.getSnapshot('ws-del')).toBeNull();
     expect(syncer.getKeyInfo('hash-del')).toBeUndefined();
   });
+
+  it('indexes key hashes from bootstrap and updates them on deployment', async () => {
+    let now = 0;
+    const client = makeClient();
+    const syncer = new WorkspaceSyncer({
+      client,
+      store: createArtifactStore(),
+      pollIntervalMs: 100,
+      now: () => now,
+    });
+    await syncer.seedFromBootstrap({
+      workspaceId: 'ws-keys',
+      version: 1,
+      manifest: {
+        workspaceId: 'ws-keys',
+        version: 1,
+        routingConfigs: {},
+        keys: { k1: 1, k2: 1 },
+        gatewaySettings: null,
+        prices: null,
+      },
+      artifacts: {
+        keys: {
+          k1: { keyId: 'k1', keyHash: 'h1', status: 'active' },
+          k2: { keyId: 'k2', keyHash: 'h2', status: 'active' },
+        },
+      },
+    });
+    expect(syncer.getKeyInfo('h1')).toEqual({
+      workspaceId: 'ws-keys',
+      keyId: 'k1',
+    });
+    expect(syncer.getKeyInfo('h2')).toEqual({
+      workspaceId: 'ws-keys',
+      keyId: 'k2',
+    });
+
+    now = 500;
+    client.fetchDeployments.mockResolvedValueOnce({ 'ws-keys': 2 });
+    client.fetchManifest.mockResolvedValueOnce({
+      workspaceId: 'ws-keys',
+      version: 2,
+      routingConfigs: {},
+      keys: { k1: 2, k3: 2 },
+      gatewaySettings: null,
+      prices: null,
+    });
+    client.fetchArtifactsBatch.mockResolvedValueOnce({
+      'key:k1:2': { keyId: 'k1', keyHash: 'h1-new', status: 'active' },
+      'key:k3:2': { keyId: 'k3', keyHash: 'h3', status: 'active' },
+    });
+    await syncer.ensureFresh('ws-keys', ctx);
+
+    expect(syncer.getKeyInfo('h1')).toBeUndefined();
+    expect(syncer.getKeyInfo('h2')).toBeUndefined();
+    expect(syncer.getKeyInfo('h1-new')).toEqual({
+      workspaceId: 'ws-keys',
+      keyId: 'k1',
+    });
+    expect(syncer.getKeyInfo('h3')).toEqual({
+      workspaceId: 'ws-keys',
+      keyId: 'k3',
+    });
+  });
 });

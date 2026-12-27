@@ -5,6 +5,7 @@ import {
 } from '@gateway/control-schema';
 import { createAdminApp } from '../src/app';
 import { signAdminToken } from '../src/auth';
+import { hashApiKey } from '../src/repositories/apiKeys';
 import { createTestDb, truncateAll } from './helpers/db';
 
 const DB_URL = process.env.TEST_DATABASE_URL;
@@ -244,6 +245,7 @@ describe('workspace deployments', () => {
     );
 
     const keyArtifact = await store.getArtifact('key', key.id, 1);
+    expect(keyArtifact.keyHash).toBe(hashApiKey(key.key));
     expect(keyArtifact.defaultRoutingConfigId).toBe(cfg.id);
     expect(keyArtifact.policies.rules[0]).toMatchObject({
       scope: 'workspace',

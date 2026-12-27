@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { createConfigResolver } from '../../../../../src/middlewares/configResolver';
 import { httpConfigSyncClient } from '../../../../../src/middlewares/configResolver/client';
+import { createHash } from 'crypto';
 
 jest.mock('../../../../../src/middlewares/configResolver/client', () => ({
   httpConfigSyncClient: {
@@ -236,5 +237,59 @@ describe('configResolver (version-based)', () => {
       headers: { 'x-portkey-api-key': 'pk_offline' },
     });
     expect(res.status).toBe(503);
+  });
+
+  it('serves a second key from synced artifacts without another bootstrap', async () => {
+    const sha = (value: string) =>
+      createHash('sha256').update(value).digest('hex');
+    mockedClient.bootstrap.mockResolvedValueOnce({
+      status: 200,
+      data: {
+        workspaceId: 'ws-keys',
+        version: 1,
+        keyId: 'key-1',
+        manifest: {
+          workspaceId: 'ws-keys',
+          version: 1,
+          routingConfigs: { 'cfg-1': 1 },
+          keys: { 'key-1': 1, 'key-2': 1 },
+          gatewaySettings: null,
+          prices: null,
+        },
+        artifacts: {
+          keys: {
+            'key-1': {
+              keyId: 'key-1',
+              keyHash: sha('pk_one'),
+              status: 'active',
+              defaultRoutingConfigId: 'cfg-1',
+            },
+            'key-2': {
+              keyId: 'key-2',
+              keyHash: sha('pk_two'),
+              status: 'active',
+              defaultRoutingConfigId: 'cfg-1',
+            },
+          },
+          routingConfig: {
+            routingConfigId: 'cfg-1',
+            config: { provider: 'openai', apiKey: 'sk' },
+          },
+        },
+      },
+    });
+    const app = makeApp();
+    const first = await app.request('/v1/test', {
+      method: 'POST',
+      headers: { 'x-portkey-api-key': 'pk_one' },
+    });
+    expect(first.status).toBe(200);
+
+    const second = await app.request('/v1/test', {
+      method: 'POST',
+      headers: { 'x-portkey-api-key': 'pk_two' },
+    });
+    expect(second.status).toBe(200);
+    expect(mockedClient.bootstrap).toHaveBeenCalledTimes(1);
   });
 });

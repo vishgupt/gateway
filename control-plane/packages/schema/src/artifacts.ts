@@ -31,6 +31,7 @@ export interface KeyArtifact {
   schemaVersion: 1;
   workspaceId: string;
   keyId: string;
+  keyHash: string;
   artifactVersion: number;
   status: 'active' | 'revoked';
   scopes: string[];

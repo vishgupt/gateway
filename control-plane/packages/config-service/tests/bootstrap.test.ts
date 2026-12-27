@@ -46,6 +46,7 @@ describe('resolveBootstrap', () => {
       expect(out.data.keyId).toBe('key-1');
       expect(out.data.artifacts.routingConfig.config.apiKey).toBe('sk-1');
       expect(out.data.artifacts.key.status).toBe('active');
+      expect(out.data.artifacts.keys?.['key-1']).toBeDefined();
     }
   });
 

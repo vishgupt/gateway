@@ -121,6 +121,9 @@ export function createConfigResolver(options: ResolverOptions = {}) {
         if (!keyArtifact || keyArtifact.status !== 'active') {
           return c.json({ status: 'failure', error: 'invalid_api_key' }, 401);
         }
+        if (keyHash && keyArtifact.keyHash && keyArtifact.keyHash !== keyHash) {
+          return c.json({ status: 'failure', error: 'invalid_api_key' }, 401);
+        }
         if (
           keyArtifact.expiresAt &&
           new Date(keyArtifact.expiresAt) < new Date()

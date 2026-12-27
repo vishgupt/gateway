@@ -37,7 +37,25 @@ export class WorkspaceSyncer {
   }
 
   rememberKey(hash: string, info: { workspaceId: string; keyId: string }) {
+    if (!hash) return;
+    for (const [existingHash, existing] of Array.from(this.keyMap.entries())) {
+      if (
+        existing.workspaceId === info.workspaceId &&
+        existing.keyId === info.keyId &&
+        existingHash !== hash
+      ) {
+        this.keyMap.delete(existingHash);
+      }
+    }
     this.keyMap.set(hash, info);
+  }
+
+  private indexKeyArtifact(workspaceId: string, artifact: any) {
+    if (!artifact?.keyId || !artifact?.keyHash) return;
+    this.rememberKey(artifact.keyHash, {
+      workspaceId,
+      keyId: artifact.keyId,
+    });
   }
 
   getKeyInfo(hash: string) {
@@ -56,14 +74,17 @@ export class WorkspaceSyncer {
       manifestKey(data.workspaceId, data.version),
       data.manifest
     );
-    if (data.artifacts.key) {
-      const kv = data.manifest.keys[data.keyId as string];
-      if (kv !== undefined && data.keyId) {
-        await this.opts.store.set(
-          artifactKey('key', data.keyId, kv),
-          data.artifacts.key
-        );
-      }
+    const keyArtifacts: Record<string, any> = {
+      ...(data.artifacts.keys ?? {}),
+    };
+    if (data.keyId && data.artifacts.key && !keyArtifacts[data.keyId]) {
+      keyArtifacts[data.keyId] = data.artifacts.key;
+    }
+    for (const [keyId, artifact] of Object.entries(keyArtifacts)) {
+      const kv = data.manifest.keys[keyId];
+      if (kv === undefined) continue;
+      await this.opts.store.set(artifactKey('key', keyId, kv), artifact);
+      this.indexKeyArtifact(data.workspaceId, artifact);
     }
     if (data.artifacts.routingConfig) {
       const routingConfigId = data.artifacts.routingConfig.routingConfigId;
@@ -170,10 +191,22 @@ export class WorkspaceSyncer {
     // Store all new artifacts before swapping.
     for (const ref of refs) {
       const key = artifactRefId(ref);
+      const artifact = fetched![key];
       await this.opts.store.set(
         artifactKey(ref.type, ref.id, ref.version),
-        fetched![key]
+        artifact
       );
+      if (ref.type === 'key' && artifact) {
+        this.indexKeyArtifact(workspaceId, artifact);
+      }
+    }
+    for (const [hash, info] of Array.from(this.keyMap.entries())) {
+      if (
+        info.workspaceId === workspaceId &&
+        !(info.keyId in (manifest.keys ?? {}))
+      ) {
+        this.keyMap.delete(hash);
+      }
     }
     await this.opts.store.set(manifestKey(workspaceId, version), manifest);
     const now = this.now();

@@ -191,6 +191,7 @@ export function compileKeyFromSnapshot(
   return compileKeyArtifact({
     workspaceId: snapshot.workspace_id,
     keyId: key.id,
+    keyHash: key.key_hash ?? '',
     artifactVersion: version,
     status: key.status === 'active' ? 'active' : 'revoked',
     scopes: key.scopes ?? [],
