@@ -1,13 +1,14 @@
 import { createHash } from 'crypto';
-import { ArtifactStore, SignedManifest } from '@gateway/control-schema';
 import {
-  getArtifactWithFallback,
-  getManifestWithFallback,
-} from './artifactFallback';
+  DeploymentStore,
+  SignedDeployment,
+  WorkspaceManifest,
+} from '@gateway/control-schema';
+import { getDeploymentWithFallback } from './deploymentFallback';
 
 export interface BootstrapDeps {
   query: (sql: string, params?: any[]) => Promise<{ rows: any[] }>;
-  store: ArtifactStore;
+  store?: DeploymentStore;
 }
 
 export interface BootstrapInput {
@@ -28,15 +29,8 @@ export async function resolveBootstrap(
       data: {
         workspaceId: string;
         version: number;
-        signedManifest: SignedManifest;
         keyId?: string;
-        artifacts: {
-          key?: any;
-          keys?: Record<string, any>;
-          routingConfig?: any;
-          gatewaySettings?: any;
-          prices?: any;
-        };
+        deployment: SignedDeployment;
       };
     }
   | { status: 401 | 404; error: string }
@@ -99,84 +93,22 @@ export async function resolveBootstrap(
     version = Number(res.rows[0].version);
   }
 
-  const signedManifest = await getManifestWithFallback(
+  const deployment = await getDeploymentWithFallback(
     deps.store,
     deps.query,
     workspaceId,
     version
   );
-  if (!signedManifest) return { status: 404, error: 'manifest_not_found' };
-  const manifest = signedManifest.manifest;
-
-  const artifacts: {
-    key?: any;
-    keys?: Record<string, any>;
-    routingConfig?: any;
-    gatewaySettings?: any;
-    prices?: any;
-  } = {};
-
-  const keyArtifacts: Record<string, any> = {};
-  for (const [kid, descriptor] of Object.entries(manifest.keys ?? {})) {
-    const artifact = await getArtifactWithFallback(
-      deps.store,
-      deps.query,
-      workspaceId,
-      'key',
-      kid,
-      Number((descriptor as any).version)
-    );
-    if (artifact) keyArtifacts[kid] = artifact;
+  if (!deployment) return { status: 404, error: 'manifest_not_found' };
+  const bundle = deployment.bundle;
+  if (keyId && !bundle.keys[keyId]) {
+    return { status: 404, error: 'artifact_not_found' };
   }
-
-  if (keyId) {
-    artifacts.key = keyArtifacts[keyId];
-    if (!artifacts.key) {
-      return { status: 404, error: 'artifact_not_found' };
-    }
-  }
-  if (Object.keys(keyArtifacts).length > 0) artifacts.keys = keyArtifacts;
-
   const routingConfigId =
-    input.routingConfigId ?? artifacts.key?.defaultRoutingConfigId ?? null;
-  if (routingConfigId) {
-    const descriptor = manifest.routingConfigs[routingConfigId];
-    if (descriptor === undefined) {
-      return { status: 404, error: 'routing_config_not_found' };
-    }
-    artifacts.routingConfig = await getArtifactWithFallback(
-      deps.store,
-      deps.query,
-      workspaceId,
-      'rcfg',
-      routingConfigId,
-      Number((descriptor as any).version)
-    );
-    if (!artifacts.routingConfig) {
-      return { status: 404, error: 'artifact_not_found' };
-    }
-  }
-
-  if (manifest.gatewaySettings) {
-    artifacts.gatewaySettings = await getArtifactWithFallback(
-      deps.store,
-      deps.query,
-      workspaceId,
-      'gs',
-      workspaceId,
-      Number(manifest.gatewaySettings.version)
-    );
-  }
-
-  if (manifest.prices) {
-    artifacts.prices = await getArtifactWithFallback(
-      deps.store,
-      deps.query,
-      workspaceId,
-      'price',
-      workspaceId,
-      Number(manifest.prices.version)
-    );
+    input.routingConfigId ??
+    (keyId ? bundle.keys[keyId]?.defaultRoutingConfigId : null);
+  if (routingConfigId && !bundle.routingConfigs[routingConfigId]) {
+    return { status: 404, error: 'routing_config_not_found' };
   }
 
   return {
@@ -184,9 +116,8 @@ export async function resolveBootstrap(
     data: {
       workspaceId,
       version,
-      signedManifest,
       ...(keyId ? { keyId } : {}),
-      artifacts,
+      deployment,
     },
   };
 }

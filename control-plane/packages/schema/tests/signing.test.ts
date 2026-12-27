@@ -6,6 +6,7 @@ import {
   signManifest,
   loadManifestPublicKeys,
   verifySignedManifest,
+  verifyDeploymentBundle,
 } from '../src/signing';
 
 describe('manifest signing', () => {
@@ -21,14 +22,19 @@ describe('manifest signing', () => {
     const publicKeys = loadManifestPublicKeys({
       MANIFEST_PUBLIC_KEYS: JSON.stringify({ k1: publicRaw }),
     });
+    const bundle = {
+      schemaVersion: 1 as const,
+      workspaceId: 'ws-1',
+      routingConfigs: {},
+      keys: {},
+      gatewaySettings: { gatewaySettings: {}, policies: { rules: [] } },
+      prices: [],
+    };
     const manifest: any = {
-      protocolVersion: 1,
+      protocolVersion: 2,
       workspaceId: 'ws-1',
       version: 2,
-      routingConfigs: { c1: { version: 2, sha256: 'abc' } },
-      keys: {},
-      gatewaySettings: { version: 2, sha256: 'def' },
-      prices: { version: 2, sha256: 'ghi' },
+      bundleSha256: sha256Hex(canonicalJson(bundle)),
     };
     const signed = { manifest, signature: signManifest(manifest, signing) };
     const ok = verifySignedManifest(signed, publicKeys);
@@ -36,6 +42,13 @@ describe('manifest signing', () => {
       ok: true,
       manifestSha256: manifestSha256(manifest),
     });
+    expect(verifyDeploymentBundle({ manifest, bundle })).toBe(true);
+    expect(
+      verifyDeploymentBundle({
+        manifest,
+        bundle: { ...bundle, workspaceId: 'ws-2' },
+      })
+    ).toBe(false);
     const tampered = {
       ...signed,
       manifest: { ...manifest, version: 3 },

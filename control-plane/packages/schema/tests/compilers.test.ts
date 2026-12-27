@@ -1,17 +1,14 @@
 import {
-  compileRoutingConfigArtifact,
-  compileKeyArtifact,
-  compileGatewaySettingsArtifact,
-  compilePriceArtifact,
+  compileRoutingConfig,
+  compileKey,
+  compileGatewaySettings,
+  compilePrices,
   collectProviderSlugs,
 } from '../src/compilers';
 
 describe('compilers', () => {
   it('compiles a config resolving provider slugs and camelCasing', async () => {
-    const artifact = await compileRoutingConfigArtifact({
-      workspaceId: 'ws-1',
-      routingConfigId: 'rcfg-1',
-      artifactVersion: 4,
+    const entry = await compileRoutingConfig({
       config: {
         strategy: { mode: 'fallback' },
         targets: [
@@ -23,10 +20,9 @@ describe('compilers', () => {
         credentials: { api_key: 'sk-1' },
       }),
     });
-    expect(artifact.artifactVersion).toBe(4);
-    expect(artifact.config.targets[0].provider).toBe('openai');
-    expect(artifact.config.targets[0].apiKey).toBe('sk-1');
-    expect(artifact.config.targets[0].overrideParams.max_tokens).toBe(5);
+    expect(entry.config.targets[0].provider).toBe('openai');
+    expect(entry.config.targets[0].apiKey).toBe('sk-1');
+    expect(entry.config.targets[0].overrideParams.max_tokens).toBe(5);
   });
 
   it('collects provider slugs recursively', () => {
@@ -41,12 +37,10 @@ describe('compilers', () => {
     ).toEqual(['a', 'b']);
   });
 
-  it('compiles key and gateway settings artifacts', () => {
-    const key = compileKeyArtifact({
-      workspaceId: 'ws-1',
+  it('compiles key and gateway settings entries', () => {
+    const key = compileKey({
       keyId: 'k1',
       keyHash: 'hash-k1',
-      artifactVersion: 2,
       status: 'active',
       scopes: ['read'],
       defaultRoutingConfigId: 'cfg-1',
@@ -54,13 +48,10 @@ describe('compilers', () => {
     expect(key).toMatchObject({
       keyId: 'k1',
       keyHash: 'hash-k1',
-      artifactVersion: 2,
       defaultRoutingConfigId: 'cfg-1',
       policies: { rules: [] },
     });
-    const settings = compileGatewaySettingsArtifact({
-      workspaceId: 'ws-1',
-      artifactVersion: 2,
+    const settings = compileGatewaySettings({
       gatewaySettings: { cacheTtlMs: 5000 },
     });
     expect(settings.gatewaySettings).toEqual({ cacheTtlMs: 5000 });
@@ -76,26 +67,20 @@ describe('compilers', () => {
       window: 'minute' as const,
       limit: 5,
     };
-    const key = compileKeyArtifact({
-      workspaceId: 'ws-1',
+    const key = compileKey({
       keyId: 'k1',
-      artifactVersion: 1,
       status: 'active',
       policies: { rules: [rule] },
     });
     expect(key.policies.rules).toEqual([rule]);
-    const settings = compileGatewaySettingsArtifact({
-      workspaceId: 'ws-1',
-      artifactVersion: 1,
+    const settings = compileGatewaySettings({
       policies: { rules: [rule] },
     });
     expect(settings.policies.rules).toEqual([rule]);
   });
 
-  it('compiles price artifact with numeric costs', () => {
-    const pa = compilePriceArtifact({
-      workspaceId: 'ws-1',
-      artifactVersion: 3,
+  it('compiles price entries with numeric costs', () => {
+    const prices = compilePrices({
       prices: [
         {
           provider: 'openai',
@@ -105,7 +90,7 @@ describe('compilers', () => {
         },
       ],
     });
-    expect(pa.prices).toEqual([
+    expect(prices).toEqual([
       {
         provider: 'openai',
         model: 'gpt-4o',

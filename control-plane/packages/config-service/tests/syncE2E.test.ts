@@ -1,6 +1,6 @@
 import { Pool } from 'pg';
 import {
-  createArtifactStore,
+  createDeploymentStore,
   createMemoryKeyValue,
 } from '@gateway/control-schema';
 import { createConfigServiceApp } from '../src/app';
@@ -39,9 +39,9 @@ describe('config sync end-to-end', () => {
     if (pool) await pool.end();
   });
 
-  it('publishes, bootstraps, and reflects provider credential change via releases', async () => {
+  it('publishes, bootstraps, and reflects provider credential change via deployments', async () => {
     if (!DB_URL) return;
-    const store = createArtifactStore(createMemoryKeyValue());
+    const store = createDeploymentStore(createMemoryKeyValue());
     const providers = createProviderRepo(pool);
     const routingConfigs = createRoutingConfigRepo(pool);
     const apiKeys = createApiKeyRepo(pool);
@@ -75,7 +75,9 @@ describe('config sync end-to-end', () => {
     expect(boot.status).toBe(200);
     const bootData = ((await boot.json()) as any).data;
     expect(bootData.version).toBe(1);
-    expect(bootData.artifacts.routingConfig.config.apiKey).toBe('sk-1');
+    expect(
+      bootData.deployment.bundle.routingConfigs[config.id].config.apiKey
+    ).toBe('sk-1');
 
     // Provider credential rotation -> new deployment + new config artifact.
     await providers.update(wsId, provider.id, {
@@ -91,22 +93,15 @@ describe('config sync end-to-end', () => {
     const relData = ((await rel.json()) as any).data;
     expect(relData[wsId]).toBe(2);
 
-    const manifestRes = await app.request(`/internal/manifests/${wsId}/2`, {
+    const deploymentRes = await app.request(`/internal/deployments/${wsId}/2`, {
       headers: authHeaders,
     });
-    const signedManifest = ((await manifestRes.json()) as any).data;
-    expect(signedManifest.signature.keyId).toBe('test-key');
-    expect(signedManifest.manifest.routingConfigs[config.id].version).toBe(2);
-
-    const batch = await app.request('/internal/artifacts/batch', {
-      method: 'POST',
-      headers: authHeaders,
-      body: JSON.stringify({
-        workspaceId: wsId,
-        refs: [{ type: 'rcfg', id: config.id, version: 2 }],
-      }),
-    });
-    const batchData = ((await batch.json()) as any).data;
-    expect(batchData[`rcfg:${config.id}:2`].config.apiKey).toBe('sk-2');
+    const deployment = ((await deploymentRes.json()) as any).data;
+    expect(deployment.signature.keyId).toBe('test-key');
+    expect(deployment.manifest.version).toBe(2);
+    expect(deployment.manifest.protocolVersion).toBe(2);
+    expect(deployment.bundle.routingConfigs[config.id].config.apiKey).toBe(
+      'sk-2'
+    );
   });
 });

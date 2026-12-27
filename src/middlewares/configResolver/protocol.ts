@@ -1,21 +1,61 @@
 import { createHash, createPublicKey, verify, type KeyObject } from 'crypto';
 
-export const PROTOCOL_VERSION = 1;
-export const MANIFEST_SIGNING_DOMAIN = 'manifest-v1\n';
+export const PROTOCOL_VERSION = 2;
+export const MANIFEST_SIGNING_DOMAIN = 'manifest-v2\n';
 
-export interface ManifestArtifactDescriptor {
-  version: number;
-  sha256: string;
+export interface CompiledPolicyRule {
+  ruleId: string;
+  policyId: string;
+  scope: 'key' | 'workspace';
+  metric: 'requests' | 'tokens' | 'cost_usd';
+  window: 'minute' | 'day' | 'month';
+  limit: number;
+}
+
+export interface CompiledPolicies {
+  rules: CompiledPolicyRule[];
+}
+
+export interface RoutingConfigBundleEntry {
+  config: Record<string, any>;
+}
+
+export interface KeyBundleEntry {
+  keyId: string;
+  keyHash: string;
+  status: 'active' | 'revoked';
+  scopes: string[];
+  defaultRoutingConfigId: string | null;
+  expiresAt: string | null;
+  policies: CompiledPolicies;
+}
+
+export interface GatewaySettingsBundleEntry {
+  gatewaySettings: Record<string, any>;
+  policies: CompiledPolicies;
+}
+
+export interface PriceBundleEntry {
+  provider: string;
+  model: string;
+  inputCostPerMillion: number;
+  outputCostPerMillion: number;
+}
+
+export interface DeploymentBundle {
+  schemaVersion: 1;
+  workspaceId: string;
+  routingConfigs: Record<string, RoutingConfigBundleEntry>;
+  keys: Record<string, KeyBundleEntry>;
+  gatewaySettings: GatewaySettingsBundleEntry;
+  prices: PriceBundleEntry[];
 }
 
 export interface WorkspaceManifest {
-  protocolVersion: 1;
+  protocolVersion: 2;
   workspaceId: string;
   version: number;
-  routingConfigs: Record<string, ManifestArtifactDescriptor>;
-  keys: Record<string, ManifestArtifactDescriptor>;
-  gatewaySettings: ManifestArtifactDescriptor;
-  prices: ManifestArtifactDescriptor;
+  bundleSha256: string;
 }
 
 export interface ManifestSignature {
@@ -27,6 +67,10 @@ export interface ManifestSignature {
 export interface SignedManifest {
   manifest: WorkspaceManifest;
   signature: ManifestSignature;
+}
+
+export interface SignedDeployment extends SignedManifest {
+  bundle: DeploymentBundle;
 }
 
 export function canonicalJson(value: unknown): string {
@@ -142,9 +186,12 @@ export function verifySignedManifest(
   };
 }
 
-export function verifyArtifactHash(
-  artifact: any,
-  descriptor: ManifestArtifactDescriptor
+export function verifyDeploymentBundle(
+  deployment: Pick<SignedDeployment, 'manifest' | 'bundle'>
 ): boolean {
-  return sha256Hex(canonicalJson(artifact)) === descriptor.sha256;
+  return (
+    deployment.bundle?.workspaceId === deployment.manifest.workspaceId &&
+    sha256Hex(canonicalJson(deployment.bundle)) ===
+      deployment.manifest.bundleSha256
+  );
 }

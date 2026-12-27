@@ -1,9 +1,9 @@
 import {
   CompiledPolicies,
-  RoutingConfigArtifact,
-  GatewaySettingsArtifact,
-  KeyArtifact,
-  PriceArtifact,
+  RoutingConfigBundleEntry,
+  KeyBundleEntry,
+  GatewaySettingsBundleEntry,
+  PriceBundleEntry,
 } from './artifacts';
 import { convertKeysToCamelCase, CONFIG_KEYS_TO_PRESERVE } from './config';
 import { resolveProviderSlugs, type ProviderLookup } from './envelope';
@@ -23,43 +23,31 @@ export function collectProviderSlugs(config: Record<string, any>): string[] {
   return out;
 }
 
-export async function compileRoutingConfigArtifact(input: {
-  workspaceId: string;
-  routingConfigId: string;
-  artifactVersion: number;
+export async function compileRoutingConfig(input: {
   config: Record<string, any>;
   providerLookup: ProviderLookup;
-}): Promise<RoutingConfigArtifact> {
+}): Promise<RoutingConfigBundleEntry> {
   const resolved = await resolveProviderSlugs(
     input.config,
     input.providerLookup
   );
   return {
-    schemaVersion: 1,
-    workspaceId: input.workspaceId,
-    routingConfigId: input.routingConfigId,
-    artifactVersion: input.artifactVersion,
     config: convertKeysToCamelCase(resolved, CONFIG_KEYS_TO_PRESERVE),
   };
 }
 
-export function compileKeyArtifact(input: {
-  workspaceId: string;
+export function compileKey(input: {
   keyId: string;
   keyHash?: string;
-  artifactVersion: number;
   status: 'active' | 'revoked';
   scopes?: string[];
   defaultRoutingConfigId?: string | null;
   expiresAt?: string | null;
   policies?: CompiledPolicies;
-}): KeyArtifact {
+}): KeyBundleEntry {
   return {
-    schemaVersion: 1,
-    workspaceId: input.workspaceId,
     keyId: input.keyId,
     keyHash: input.keyHash ?? '',
-    artifactVersion: input.artifactVersion,
     status: input.status,
     scopes: input.scopes ?? [],
     defaultRoutingConfigId: input.defaultRoutingConfigId ?? null,
@@ -68,40 +56,28 @@ export function compileKeyArtifact(input: {
   };
 }
 
-export function compileGatewaySettingsArtifact(input: {
-  workspaceId: string;
-  artifactVersion: number;
+export function compileGatewaySettings(input: {
   gatewaySettings?: Record<string, any>;
   policies?: CompiledPolicies;
-}): GatewaySettingsArtifact {
+}): GatewaySettingsBundleEntry {
   return {
-    schemaVersion: 1,
-    workspaceId: input.workspaceId,
-    artifactVersion: input.artifactVersion,
     gatewaySettings: input.gatewaySettings ?? {},
     policies: input.policies ?? { rules: [] },
   };
 }
 
-export function compilePriceArtifact(input: {
-  workspaceId: string;
-  artifactVersion: number;
+export function compilePrices(input: {
   prices: Array<{
     provider: string;
     model: string;
     input_cost_per_million: number | string;
     output_cost_per_million: number | string;
   }>;
-}): PriceArtifact {
-  return {
-    schemaVersion: 1,
-    workspaceId: input.workspaceId,
-    artifactVersion: input.artifactVersion,
-    prices: input.prices.map((p) => ({
-      provider: p.provider,
-      model: p.model,
-      inputCostPerMillion: Number(p.input_cost_per_million),
-      outputCostPerMillion: Number(p.output_cost_per_million),
-    })),
-  };
+}): PriceBundleEntry[] {
+  return input.prices.map((p) => ({
+    provider: p.provider,
+    model: p.model,
+    inputCostPerMillion: Number(p.input_cost_per_million),
+    outputCostPerMillion: Number(p.output_cost_per_million),
+  }));
 }

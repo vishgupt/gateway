@@ -1,18 +1,11 @@
 import { Hono } from 'hono';
-import {
-  ArtifactStore,
-  artifactRefId,
-  syncReportSchema,
-} from '@gateway/control-schema';
+import { DeploymentStore, syncReportSchema } from '@gateway/control-schema';
 import { resolveBootstrap } from './bootstrap';
-import {
-  getArtifactWithFallback,
-  getManifestWithFallback,
-} from './artifactFallback';
+import { getDeploymentWithFallback } from './deploymentFallback';
 
 export interface ConfigServiceDeps {
   pool: { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> };
-  store: ArtifactStore;
+  store?: DeploymentStore;
   token?: string;
 }
 
@@ -56,39 +49,23 @@ export function createConfigServiceApp(deps: ConfigServiceDeps): Hono {
     return c.json({ data });
   });
 
-  app.get('/internal/manifests/:ws/:version', async (c) => {
+  app.get('/internal/deployments/:ws/:version', async (c) => {
     if (!authorized(c)) return c.json({ error: 'unauthorized' }, 401);
     const ws = c.req.param('ws');
     const version = Number(c.req.param('version'));
-    const manifest = await getManifestWithFallback(
+    if (!Number.isFinite(version)) {
+      return c.json({ error: 'deployment_not_found' }, 404);
+    }
+    const deployment = await getDeploymentWithFallback(
       deps.store,
       (sql, params) => deps.pool.query(sql, params),
       ws,
       version
     );
-    if (!manifest) return c.json({ error: 'manifest_not_found' }, 404);
-    return c.json({ data: manifest });
-  });
-
-  app.post('/internal/artifacts/batch', async (c) => {
-    if (!authorized(c)) return c.json({ error: 'unauthorized' }, 401);
-    const body = (await c.req.json().catch(() => ({}))) as any;
-    const refs: Array<{ type: string; id: string; version: number }> =
-      body.refs ?? [];
-    const data: Record<string, any> = {};
-    for (const ref of refs) {
-      const artifact = await getArtifactWithFallback(
-        deps.store,
-        (sql, params) => deps.pool.query(sql, params),
-        body.workspaceId,
-        ref.type as any,
-        ref.id,
-        ref.version
-      );
-      if (!artifact) return c.json({ error: 'artifact_not_found' }, 404);
-      data[artifactRefId(ref as any)] = artifact;
+    if (!deployment) {
+      return c.json({ error: 'deployment_not_found' }, 404);
     }
-    return c.json({ data });
+    return c.json({ data: deployment });
   });
 
   app.post('/internal/sync/report', async (c) => {

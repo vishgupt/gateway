@@ -1,11 +1,3 @@
-export type ArtifactType = 'rcfg' | 'key' | 'gs' | 'price';
-
-export interface ArtifactRef {
-  type: ArtifactType;
-  id: string;
-  version: number;
-}
-
 export interface CompiledPolicyRule {
   ruleId: string;
   policyId: string;
@@ -19,20 +11,13 @@ export interface CompiledPolicies {
   rules: CompiledPolicyRule[];
 }
 
-export interface RoutingConfigArtifact {
-  schemaVersion: 1;
-  workspaceId: string;
-  routingConfigId: string;
-  artifactVersion: number;
+export interface RoutingConfigBundleEntry {
   config: Record<string, any>;
 }
 
-export interface KeyArtifact {
-  schemaVersion: 1;
-  workspaceId: string;
+export interface KeyBundleEntry {
   keyId: string;
   keyHash: string;
-  artifactVersion: number;
   status: 'active' | 'revoked';
   scopes: string[];
   defaultRoutingConfigId: string | null;
@@ -40,57 +25,41 @@ export interface KeyArtifact {
   policies: CompiledPolicies;
 }
 
-export interface GatewaySettingsArtifact {
-  schemaVersion: 1;
-  workspaceId: string;
-  artifactVersion: number;
+export interface GatewaySettingsBundleEntry {
   gatewaySettings: Record<string, any>;
   policies: CompiledPolicies;
 }
 
-export interface PriceArtifact {
-  schemaVersion: 1;
-  workspaceId: string;
-  artifactVersion: number;
-  prices: Array<{
-    provider: string;
-    model: string;
-    inputCostPerMillion: number;
-    outputCostPerMillion: number;
-  }>;
+export interface PriceBundleEntry {
+  provider: string;
+  model: string;
+  inputCostPerMillion: number;
+  outputCostPerMillion: number;
 }
 
-export interface ManifestArtifactDescriptor {
-  version: number;
-  sha256: string;
+export interface DeploymentBundle {
+  schemaVersion: 1;
+  workspaceId: string;
+  routingConfigs: Record<string, RoutingConfigBundleEntry>;
+  keys: Record<string, KeyBundleEntry>;
+  gatewaySettings: GatewaySettingsBundleEntry;
+  prices: PriceBundleEntry[];
 }
 
 export interface WorkspaceManifest {
-  protocolVersion: 1;
+  protocolVersion: 2;
   workspaceId: string;
   version: number;
-  routingConfigs: Record<string, ManifestArtifactDescriptor>;
-  keys: Record<string, ManifestArtifactDescriptor>;
-  gatewaySettings: ManifestArtifactDescriptor;
-  prices: ManifestArtifactDescriptor;
+  bundleSha256: string;
 }
 
-export function artifactRedisKey(
-  type: ArtifactType,
-  id: string,
+export function deploymentBundleRedisKey(
+  workspaceId: string,
   version: number
 ): string {
-  return `artifact:${type}:${id}@${version}`;
-}
-
-export function manifestRedisKey(workspaceId: string, version: number): string {
-  return `manifest:${workspaceId}:${version}`;
+  return `deployment:${workspaceId}:${version}`;
 }
 
 export function deploymentRedisKey(workspaceId: string): string {
   return `deployment:${workspaceId}`;
-}
-
-export function artifactRefId(ref: ArtifactRef): string {
-  return `${ref.type}:${ref.id}:${ref.version}`;
 }

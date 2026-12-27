@@ -1,14 +1,14 @@
 import { getSharedConfigCache, SharedConfigCacheLike } from './sharedCache';
 
-export interface ArtifactStoreLike {
+export interface DeploymentStoreLike {
   get<T = any>(key: string): Promise<T | null>;
   set<T = any>(key: string, value: T): Promise<void>;
   delete?(key: string): Promise<void>;
 }
 
-export function createArtifactStore(
+export function createDeploymentStore(
   cache: SharedConfigCacheLike | null = getSharedConfigCache()
-): ArtifactStoreLike {
+): DeploymentStoreLike {
   const memory = new Map<string, any>();
   return {
     async get<T = any>(key: string): Promise<T | null> {
@@ -46,4 +46,4 @@ export function createArtifactStore(
   };
 }
 
-export const defaultArtifactStore = createArtifactStore();
+export const defaultDeploymentStore = createDeploymentStore();

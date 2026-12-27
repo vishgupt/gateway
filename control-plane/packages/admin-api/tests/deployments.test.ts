@@ -1,6 +1,6 @@
 import { Pool } from 'pg';
 import {
-  createArtifactStore,
+  createDeploymentStore,
   createMemoryKeyValue,
 } from '@gateway/control-schema';
 import { createAdminApp } from '../src/app';
@@ -17,7 +17,7 @@ const DB_URL = process.env.TEST_DATABASE_URL;
 
 describe('workspace deployments', () => {
   let pool: Pool;
-  let store: ReturnType<typeof createArtifactStore>;
+  let store: ReturnType<typeof createDeploymentStore>;
   let app: ReturnType<typeof createAdminApp>;
   let token: string;
   let wsId: string;
@@ -29,7 +29,7 @@ describe('workspace deployments', () => {
     setupTestSigningEnv();
     if (!DB_URL) return;
     pool = new Pool({ connectionString: DB_URL });
-    store = createArtifactStore(createMemoryKeyValue());
+    store = createDeploymentStore(createMemoryKeyValue());
     const client = await createTestDb();
     await truncateAll(client);
     const org = await client.query(
@@ -217,16 +217,17 @@ describe('workspace deployments', () => {
     expect(d1.version).toBe(1);
     expect(d1.status).toBe('active');
 
-    const manifest = await store.getManifest(wsId, 1);
-    expect(manifest).not.toBeNull();
-    expect(manifest?.signature.keyId).toBe('test-key');
-    expect(manifest?.manifest.routingConfigs[cfg.id].version).toBe(1);
-    expect(manifest?.manifest.keys[key.id].version).toBe(1);
+    const deployment = await store.getDeployment(wsId, 1);
+    expect(deployment).not.toBeNull();
+    expect(deployment?.signature.keyId).toBe('test-key');
+    expect(deployment?.manifest.protocolVersion).toBe(2);
+    expect(deployment?.manifest.bundleSha256).toHaveLength(64);
+    expect(deployment?.bundle.workspaceId).toBe(wsId);
 
-    const rcfg = await store.getArtifact('rcfg', cfg.id, 1);
-    expect(rcfg.config.provider).toBe('openai');
-    expect(rcfg.config.input_guardrails).toBeUndefined();
-    const guardrailHook = rcfg.config.beforeRequestHooks.find(
+    const rcfgEntry = deployment!.bundle.routingConfigs[cfg.id];
+    expect(rcfgEntry.config.provider).toBe('openai');
+    expect(rcfgEntry.config.input_guardrails).toBeUndefined();
+    const guardrailHook = rcfgEntry.config.beforeRequestHooks.find(
       (h: any) => h.id === 'no-secrets'
     );
     expect(guardrailHook).toMatchObject({
@@ -243,7 +244,7 @@ describe('workspace deployments', () => {
     expect(guardrailHook.onFail).toEqual({
       feedback: { value: -1, weight: 1 },
     });
-    const webhookHook = rcfg.config.beforeRequestHooks.find(
+    const webhookHook = rcfgEntry.config.beforeRequestHooks.find(
       (h: any) => h.id === 'audit'
     );
     expect(webhookHook.checks[0].id).toBe('default.webhook');
@@ -251,10 +252,8 @@ describe('workspace deployments', () => {
       'https://hooks.example.com/pre'
     );
 
-    const keyArtifact = await store.getArtifact('key', key.id, 1);
+    const keyArtifact = deployment!.bundle.keys[key.id];
     expect(keyArtifact.keyHash).toBe(hashApiKey(key.key));
-    expect(manifest?.manifest.protocolVersion).toBe(1);
-    expect(manifest?.manifest.routingConfigs[cfg.id].sha256).toHaveLength(64);
     const activeKeys = await pool.query(
       'SELECT * FROM active_api_keys WHERE workspace_id = $1',
       [wsId]
@@ -273,7 +272,7 @@ describe('workspace deployments', () => {
       limit: 100,
     });
 
-    const gs = await store.getArtifact('gs', wsId, 1);
+    const gs = deployment!.bundle.gatewaySettings;
     expect(gs.gatewaySettings).toEqual({
       gateway_lockout: false,
       debug_log: true,
@@ -281,8 +280,8 @@ describe('workspace deployments', () => {
       cache_ttl_ms: 60000,
     });
 
-    const price = await store.getArtifact('price', wsId, 1);
-    expect(price.prices[0]).toMatchObject({
+    const price = deployment!.bundle.prices;
+    expect(price[0]).toMatchObject({
       provider: 'openai',
       model: 'gpt-4o',
       inputCostPerMillion: 2.5,
@@ -360,14 +359,13 @@ describe('workspace deployments', () => {
     });
     expect(deploy3.status).toBe(201);
     expect((await json(deploy3)).version).toBe(3);
-    const gs3 = await store.getArtifact('gs', wsId, 3);
-    expect(gs3.gatewaySettings).toMatchObject({
+    const deployment3 = await store.getDeployment(wsId, 3);
+    expect(deployment3!.bundle.gatewaySettings.gatewaySettings).toMatchObject({
       gateway_lockout: true,
       debug_log: true,
       cache_ttl_ms: 60000,
     });
-    const price3 = await store.getArtifact('price', wsId, 3);
-    expect(price3.prices[0].inputCostPerMillion).toBe(3);
+    expect(deployment3!.bundle.prices[0].inputCostPerMillion).toBe(3);
 
     // Invalid guardrail reference fails deployment and keeps v3 live.
     await app.request(`/v1/admin/routing-configs/${cfg.id}`, {
@@ -435,7 +433,7 @@ describe('workspace deployments', () => {
       default_routing_config_id: cfg.id,
     });
 
-    const baseStore = createArtifactStore(createMemoryKeyValue());
+    const baseStore = createDeploymentStore(createMemoryKeyValue());
     let releaseFirstManifest: () => void = () => {};
     const firstManifestGate = new Promise<void>((resolve) => {
       releaseFirstManifest = resolve;
@@ -446,12 +444,12 @@ describe('workspace deployments', () => {
     });
     const slowStore = {
       ...baseStore,
-      async putManifest(workspaceId: string, version: number, manifest: any) {
+      async putDeployment(workspaceId: string, version: number, doc: any) {
         if (version === 1) {
           signalFirstManifest();
           await firstManifestGate;
         }
-        return baseStore.putManifest(workspaceId, version, manifest);
+        return baseStore.putDeployment(workspaceId, version, doc);
       },
     };
 

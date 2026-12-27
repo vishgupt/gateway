@@ -2,14 +2,14 @@ import { Hono } from 'hono';
 import {
   workspaceCreateSchema,
   workspaceUpdateSchema,
-  ArtifactStore,
+  DeploymentStore,
 } from '@gateway/control-schema';
 import type { WorkspaceRepo } from '../repositories/workspaces';
 import type { AdminEnv } from '../auth';
 
 export function workspaceRoutes(
   repo: WorkspaceRepo,
-  store?: ArtifactStore
+  store?: DeploymentStore
 ): Hono<AdminEnv> {
   const app = new Hono<AdminEnv>();
 

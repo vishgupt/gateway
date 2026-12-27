@@ -36,7 +36,7 @@ export function setupTestSigningEnv() {
 }
 
 export function signedTestManifest(manifest: any) {
-  const payload = Buffer.from(`manifest-v1\n${canonicalJson(manifest)}`);
+  const payload = Buffer.from(`manifest-v2\n${canonicalJson(manifest)}`);
   return {
     manifest,
     signature: {
@@ -51,6 +51,35 @@ export function sha256Hex(value: string | Buffer): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
-export function artifactDescriptor(version: number, artifact: unknown) {
-  return { version, sha256: sha256Hex(canonicalJson(artifact)) };
+export function bundleSha256(bundle: unknown) {
+  return sha256Hex(canonicalJson(bundle));
+}
+
+export function signedTestDeployment(
+  workspaceId: string,
+  version: number,
+  bundle: any
+) {
+  const manifest = {
+    protocolVersion: 2 as const,
+    workspaceId,
+    version,
+    bundleSha256: bundleSha256(bundle),
+  };
+  return {
+    ...signedTestManifest(manifest),
+    bundle,
+  };
+}
+
+export function testBundle(overrides: Record<string, any> = {}) {
+  return {
+    schemaVersion: 1 as const,
+    workspaceId: 'ws-1',
+    routingConfigs: {},
+    keys: {},
+    gatewaySettings: { gatewaySettings: {}, policies: { rules: [] } },
+    prices: [],
+    ...overrides,
+  };
 }

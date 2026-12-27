@@ -1,6 +1,6 @@
 import { Pool } from 'pg';
 import {
-  createArtifactStore,
+  createDeploymentStore,
   createMemoryKeyValue,
 } from '@gateway/control-schema';
 import { createConfigServiceApp } from '../src/app';
@@ -43,7 +43,7 @@ describe('policies end-to-end', () => {
 
   it('publishes policies and prices and serves them via bootstrap', async () => {
     if (!DB_URL) return;
-    const store = createArtifactStore(createMemoryKeyValue());
+    const store = createDeploymentStore(createMemoryKeyValue());
     const providers = createProviderRepo(pool);
     const routingConfigs = createRoutingConfigRepo(pool);
     const apiKeys = createApiKeyRepo(pool);
@@ -90,13 +90,15 @@ describe('policies end-to-end', () => {
     });
     expect(res.status).toBe(200);
     const data = ((await res.json()) as any).data;
-    expect(data.artifacts.key.policies.rules[0]).toMatchObject({
+    expect(
+      data.deployment.bundle.keys[keyRecord.id].policies.rules[0]
+    ).toMatchObject({
       scope: 'key',
       metric: 'cost_usd',
       window: 'month',
       limit: 50,
     });
-    expect(data.artifacts.prices.prices[0]).toMatchObject({
+    expect(data.deployment.bundle.prices[0]).toMatchObject({
       provider: 'openai',
       model: 'gpt-4o',
       inputCostPerMillion: 2.5,

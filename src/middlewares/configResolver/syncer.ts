@@ -1,32 +1,27 @@
 import { randomUUID } from 'crypto';
+import { BootstrapResponseData, ConfigSyncClient, SyncContext } from './client';
+import { DeploymentStoreLike } from './store';
+import { deploymentKey } from './keys';
 import {
-  ArtifactRef,
-  BootstrapResponseData,
-  ConfigSyncClient,
-  SyncContext,
-} from './client';
-import { ArtifactStoreLike } from './store';
-import { getSharedConfigCache, SharedConfigCacheLike } from './sharedCache';
-import { artifactKey, artifactRefId, manifestKey } from './keys';
-import {
-  ManifestArtifactDescriptor,
+  DeploymentBundle,
   PROTOCOL_VERSION,
+  SignedDeployment,
   SignedManifest,
-  WorkspaceManifest,
-  verifyArtifactHash,
+  verifyDeploymentBundle,
   verifySignedManifest,
 } from './protocol';
+import { getSharedConfigCache, SharedConfigCacheLike } from './sharedCache';
 
 export interface Snapshot {
   version: number;
   signedManifest: SignedManifest;
-  manifest: WorkspaceManifest;
+  bundle: DeploymentBundle;
   lastCheckedAt: number;
 }
 
 export interface SyncerOptions {
   client: ConfigSyncClient;
-  store: ArtifactStoreLike;
+  store: DeploymentStoreLike;
   pollIntervalMs: number;
   now?: () => number;
   instanceId?: string;
@@ -68,50 +63,114 @@ export class WorkspaceSyncer {
     this.keyMap.set(hash, info);
   }
 
-  private async indexKeyArtifact(
+  getKeyInfo(hash: string) {
+    return this.keyMap.get(hash);
+  }
+
+  getSnapshot(workspaceId: string) {
+    return this.snapshots.get(workspaceId) ?? null;
+  }
+
+  private verifyDeployment(
+    deployment: SignedDeployment,
     workspaceId: string,
-    artifact: any,
+    version: number
+  ): string {
+    const result = verifySignedManifest(
+      {
+        manifest: deployment.manifest,
+        signature: deployment.signature,
+      },
+      { workspaceId, version }
+    );
+    if (!result.ok) throw new Error(result.error);
+    if (
+      !verifyDeploymentBundle({
+        manifest: deployment.manifest,
+        bundle: deployment.bundle,
+      })
+    ) {
+      throw new Error('bundle_hash_mismatch');
+    }
+    return result.manifestSha256;
+  }
+
+  private async reportSync(
+    ctx: SyncContext | undefined,
+    report: {
+      workspaceId: string;
+      version: number;
+      manifestSha256?: string;
+      status: 'applied' | 'failed';
+      error?: string | null;
+    }
+  ) {
+    if (!ctx || typeof this.opts.client.reportSync !== 'function') return;
+    try {
+      await this.opts.client.reportSync(ctx, {
+        instanceId: this.instanceId,
+        protocolVersion: PROTOCOL_VERSION,
+        reports: [report],
+      });
+    } catch {
+      // best effort; never block serving or config apply
+    }
+  }
+
+  private async indexBundleKeys(
+    workspaceId: string,
+    bundle: DeploymentBundle,
     version: number
   ) {
-    if (!artifact?.keyId || !artifact?.keyHash) return;
-    const oldHashes = Array.from(this.keyMap.entries())
-      .filter(
-        ([hash, info]) =>
-          info.workspaceId === workspaceId &&
-          info.keyId === artifact.keyId &&
-          hash !== artifact.keyHash
-      )
-      .map(([hash]) => hash);
-    for (const hash of oldHashes) {
-      this.keyMap.delete(hash);
-      if (this.sharedCache) {
-        try {
-          await this.sharedCache.deleteKeyDirectory(hash);
-        } catch {
-          // best effort
+    const nextKeyIds = new Set(Object.keys(bundle.keys ?? {}));
+    for (const [hash, info] of Array.from(this.keyMap.entries())) {
+      if (info.workspaceId === workspaceId && !nextKeyIds.has(info.keyId)) {
+        this.keyMap.delete(hash);
+        if (this.sharedCache) {
+          try {
+            await this.sharedCache.deleteKeyDirectory(hash);
+          } catch {
+            // best effort
+          }
         }
       }
     }
-    this.keyMap.set(artifact.keyHash, {
-      workspaceId,
-      keyId: artifact.keyId,
-    });
-    if (this.sharedCache) {
-      try {
-        await this.sharedCache.setKeyDirectory(artifact.keyHash, {
-          workspaceId,
-          keyId: artifact.keyId,
-          version,
-        });
-      } catch {
-        // best effort
+    for (const [keyId, key] of Object.entries(bundle.keys ?? {})) {
+      if (!key?.keyHash) continue;
+      for (const [hash, info] of Array.from(this.keyMap.entries())) {
+        if (
+          info.workspaceId === workspaceId &&
+          info.keyId === keyId &&
+          hash !== key.keyHash
+        ) {
+          this.keyMap.delete(hash);
+          if (this.sharedCache) {
+            try {
+              await this.sharedCache.deleteKeyDirectory(hash);
+            } catch {
+              // best effort
+            }
+          }
+        }
+      }
+      this.keyMap.set(key.keyHash, { workspaceId, keyId });
+      if (this.sharedCache) {
+        try {
+          await this.sharedCache.setKeyDirectory(key.keyHash, {
+            workspaceId,
+            keyId,
+            version,
+          });
+        } catch {
+          // best effort
+        }
       }
     }
   }
 
   private async syncSharedDirectories(
     workspaceId: string,
-    manifest: WorkspaceManifest,
+    bundle: DeploymentBundle,
     version: number,
     publish: boolean
   ) {
@@ -129,7 +188,7 @@ export class WorkspaceSyncer {
           await this.sharedCache.deleteKeyDirectory(hash);
         }
       }
-      const nextConfigIds = new Set(Object.keys(manifest.routingConfigs ?? {}));
+      const nextConfigIds = new Set(Object.keys(bundle.routingConfigs ?? {}));
       const storedConfigIds =
         await this.sharedCache.listConfigDirectoryIds(workspaceId);
       for (const id of storedConfigIds) {
@@ -153,20 +212,42 @@ export class WorkspaceSyncer {
     }
   }
 
-  private async reconcileWorkspaceState(
+  private async applyVerifiedDeployment(
     workspaceId: string,
-    manifest: WorkspaceManifest,
-    version: number
-  ) {
-    for (const [hash, info] of Array.from(this.keyMap.entries())) {
-      if (
-        info.workspaceId === workspaceId &&
-        !(info.keyId in (manifest.keys ?? {}))
-      ) {
-        this.keyMap.delete(hash);
-      }
-    }
-    await this.syncSharedDirectories(workspaceId, manifest, version, true);
+    deployment: SignedDeployment,
+    version: number,
+    ctx?: SyncContext,
+    publish = true
+  ): Promise<string> {
+    const manifestSha256 = this.verifyDeployment(
+      deployment,
+      workspaceId,
+      version
+    );
+    await this.opts.store.set(deploymentKey(workspaceId, version), deployment);
+    await this.indexBundleKeys(workspaceId, deployment.bundle, version);
+    await this.syncSharedDirectories(
+      workspaceId,
+      deployment.bundle,
+      version,
+      publish
+    );
+    this.snapshots.set(workspaceId, {
+      version,
+      signedManifest: {
+        manifest: deployment.manifest,
+        signature: deployment.signature,
+      },
+      bundle: deployment.bundle,
+      lastCheckedAt: this.now(),
+    });
+    await this.reportSync(ctx, {
+      workspaceId,
+      version,
+      manifestSha256,
+      status: 'applied',
+    });
+    return manifestSha256;
   }
 
   async resolveSharedDirectory(input: {
@@ -208,113 +289,20 @@ export class WorkspaceSyncer {
       if (!target) return false;
       const existing = this.snapshots.get(workspaceId);
       if (existing && existing.version >= target) return true;
-
-      const signedManifest = await this.opts.store.get<SignedManifest>(
-        manifestKey(workspaceId, target)
+      const deployment = await this.opts.store.get<SignedDeployment>(
+        deploymentKey(workspaceId, target)
       );
-      if (!signedManifest) return false;
-      const manifestSha256 = this.verifyManifest(
-        signedManifest,
+      if (!deployment) return false;
+      await this.applyVerifiedDeployment(
         workspaceId,
-        target
+        deployment,
+        target,
+        ctx,
+        false
       );
-      const manifest = signedManifest.manifest;
-      const refs = this.collectRefs(manifest);
-      const artifacts: Record<string, any> = {};
-      for (const ref of refs) {
-        const key = artifactRefId(ref);
-        const artifact = await this.opts.store.get(
-          artifactKey(ref.type, ref.id, ref.version)
-        );
-        if (artifact === null || artifact === undefined) return false;
-        const descriptor = this.descriptorForRef(manifest, ref);
-        if (!descriptor || !verifyArtifactHash(artifact, descriptor)) {
-          return false;
-        }
-        artifacts[key] = artifact;
-      }
-
-      for (const ref of refs) {
-        if (ref.type !== 'key') continue;
-        const artifact = artifacts[artifactRefId(ref)];
-        await this.indexKeyArtifact(workspaceId, artifact, target);
-      }
-      for (const [hash, info] of Array.from(this.keyMap.entries())) {
-        if (
-          info.workspaceId === workspaceId &&
-          !(info.keyId in (manifest.keys ?? {}))
-        ) {
-          this.keyMap.delete(hash);
-        }
-      }
-      await this.syncSharedDirectories(workspaceId, manifest, target, false);
-
-      this.snapshots.set(workspaceId, {
-        version: target,
-        signedManifest,
-        manifest,
-        lastCheckedAt: this.now(),
-      });
-      await this.reportSync(ctx, {
-        workspaceId,
-        version: target,
-        manifestSha256,
-        status: 'applied',
-      });
       return true;
     } catch {
       return false;
-    }
-  }
-
-  getKeyInfo(hash: string) {
-    return this.keyMap.get(hash);
-  }
-
-  getSnapshot(workspaceId: string) {
-    return this.snapshots.get(workspaceId) ?? null;
-  }
-
-  private verifyManifest(
-    signed: SignedManifest,
-    workspaceId: string,
-    version: number
-  ): string {
-    const result = verifySignedManifest(signed, { workspaceId, version });
-    if (!result.ok) throw new Error(result.error);
-    return result.manifestSha256;
-  }
-
-  private descriptorForRef(
-    manifest: WorkspaceManifest,
-    ref: ArtifactRef
-  ): ManifestArtifactDescriptor | undefined {
-    if (ref.type === 'rcfg') return manifest.routingConfigs[ref.id];
-    if (ref.type === 'key') return manifest.keys[ref.id];
-    if (ref.type === 'gs') return manifest.gatewaySettings;
-    if (ref.type === 'price') return manifest.prices;
-    return undefined;
-  }
-
-  private async reportSync(
-    ctx: SyncContext | undefined,
-    report: {
-      workspaceId: string;
-      version: number;
-      manifestSha256?: string;
-      status: 'applied' | 'failed';
-      error?: string | null;
-    }
-  ) {
-    if (!ctx || typeof this.opts.client.reportSync !== 'function') return;
-    try {
-      await this.opts.client.reportSync(ctx, {
-        instanceId: this.instanceId,
-        protocolVersion: PROTOCOL_VERSION,
-        reports: [report],
-      });
-    } catch {
-      // best effort; never block serving or config apply
     }
   }
 
@@ -323,170 +311,33 @@ export class WorkspaceSyncer {
     keyHash?: string,
     ctx?: SyncContext
   ): Promise<void> {
-    const manifestSha256 = this.verifyManifest(
-      data.signedManifest,
+    const deployment = data.deployment;
+    if (!deployment) throw new Error('deployment_missing');
+    const manifestSha256 = await this.applyVerifiedDeployment(
       data.workspaceId,
-      data.version
+      deployment,
+      data.version,
+      ctx,
+      true
     );
-    const manifest = data.signedManifest.manifest;
-
-    const keyArtifacts: Record<string, any> = {
-      ...(data.artifacts.keys ?? {}),
-    };
-    if (data.keyId && data.artifacts.key && !keyArtifacts[data.keyId]) {
-      keyArtifacts[data.keyId] = data.artifacts.key;
-    }
-    for (const [keyId, artifact] of Object.entries(keyArtifacts)) {
-      const descriptor = manifest.keys[keyId];
-      if (!descriptor)
-        throw new Error(`artifact_descriptor_missing:key:${keyId}`);
-      if (!verifyArtifactHash(artifact, descriptor)) {
-        throw new Error(`artifact_hash_mismatch:key:${keyId}`);
-      }
-    }
-    if (data.artifacts.routingConfig) {
-      const routingConfigId = data.artifacts.routingConfig.routingConfigId;
-      const descriptor = manifest.routingConfigs[routingConfigId];
-      if (!descriptor)
-        throw new Error(`artifact_descriptor_missing:rcfg:${routingConfigId}`);
-      if (!verifyArtifactHash(data.artifacts.routingConfig, descriptor)) {
-        throw new Error(`artifact_hash_mismatch:rcfg:${routingConfigId}`);
-      }
-    }
-    if (data.artifacts.gatewaySettings) {
-      if (
-        !verifyArtifactHash(
-          data.artifacts.gatewaySettings,
-          manifest.gatewaySettings
-        )
-      ) {
-        throw new Error('artifact_hash_mismatch:gs');
-      }
-    }
-    if (data.artifacts.prices) {
-      if (!verifyArtifactHash(data.artifacts.prices, manifest.prices)) {
-        throw new Error('artifact_hash_mismatch:price');
-      }
-    }
-
-    await this.opts.store.set(
-      manifestKey(data.workspaceId, data.version),
-      data.signedManifest
-    );
-    for (const [keyId, artifact] of Object.entries(keyArtifacts)) {
-      const descriptor = manifest.keys[keyId];
-      await this.opts.store.set(
-        artifactKey('key', keyId, descriptor.version),
-        artifact
-      );
-      await this.indexKeyArtifact(data.workspaceId, artifact, data.version);
-    }
-    if (data.artifacts.routingConfig) {
-      const routingConfigId = data.artifacts.routingConfig.routingConfigId;
-      const descriptor = manifest.routingConfigs[routingConfigId];
-      await this.opts.store.set(
-        artifactKey('rcfg', routingConfigId, descriptor.version),
-        data.artifacts.routingConfig
-      );
-    }
-    if (data.artifacts.gatewaySettings) {
-      await this.opts.store.set(
-        artifactKey('gs', data.workspaceId, manifest.gatewaySettings.version),
-        data.artifacts.gatewaySettings
-      );
-    }
-    if (data.artifacts.prices) {
-      await this.opts.store.set(
-        artifactKey('price', data.workspaceId, manifest.prices.version),
-        data.artifacts.prices
-      );
-    }
-
     if (keyHash && data.keyId) {
       this.rememberKey(keyHash, {
         workspaceId: data.workspaceId,
         keyId: data.keyId,
       });
-    }
-    await this.reconcileWorkspaceState(
-      data.workspaceId,
-      manifest,
-      data.version
-    );
-    if (keyHash && data.keyId && this.sharedCache) {
-      try {
-        await this.sharedCache.setKeyDirectory(keyHash, {
-          workspaceId: data.workspaceId,
-          keyId: data.keyId,
-          version: data.version,
-        });
-      } catch {
-        // best effort
+      if (this.sharedCache) {
+        try {
+          await this.sharedCache.setKeyDirectory(keyHash, {
+            workspaceId: data.workspaceId,
+            keyId: data.keyId,
+            version: data.version,
+          });
+        } catch {
+          // best effort
+        }
       }
     }
-    this.snapshots.set(data.workspaceId, {
-      version: data.version,
-      signedManifest: data.signedManifest,
-      manifest,
-      lastCheckedAt: this.now(),
-    });
-    await this.reportSync(ctx, {
-      workspaceId: data.workspaceId,
-      version: data.version,
-      manifestSha256,
-      status: 'applied',
-    });
-  }
-
-  private collectRefs(manifest: WorkspaceManifest): ArtifactRef[] {
-    const refs: ArtifactRef[] = [];
-    for (const [id, descriptor] of Object.entries(
-      manifest.routingConfigs ?? {}
-    )) {
-      refs.push({
-        type: 'rcfg',
-        id,
-        version: descriptor.version,
-        sha256: descriptor.sha256,
-      });
-    }
-    for (const [id, descriptor] of Object.entries(manifest.keys ?? {})) {
-      refs.push({
-        type: 'key',
-        id,
-        version: descriptor.version,
-        sha256: descriptor.sha256,
-      });
-    }
-    if (manifest.gatewaySettings) {
-      refs.push({
-        type: 'gs',
-        id: manifest.workspaceId,
-        version: manifest.gatewaySettings.version,
-        sha256: manifest.gatewaySettings.sha256,
-      });
-    }
-    if (manifest.prices) {
-      refs.push({
-        type: 'price',
-        id: manifest.workspaceId,
-        version: manifest.prices.version,
-        sha256: manifest.prices.sha256,
-      });
-    }
-    return refs;
-  }
-
-  private refsNeedingFetch(
-    manifest: WorkspaceManifest,
-    previous: WorkspaceManifest | null
-  ): ArtifactRef[] {
-    const prevSet = new Set(
-      previous ? this.collectRefs(previous).map(artifactRefId) : []
-    );
-    return this.collectRefs(manifest).filter(
-      (ref) => !prevSet.has(artifactRefId(ref))
-    );
+    if (!manifestSha256) throw new Error('manifest_hash_missing');
   }
 
   async applyDeployment(
@@ -495,71 +346,19 @@ export class WorkspaceSyncer {
     ctx: SyncContext
   ): Promise<boolean> {
     try {
-      const signedManifest = await this.opts.client.fetchManifest(
+      const deployment = await this.opts.client.fetchDeployment(
         ctx,
         workspaceId,
         version
       );
-      if (!signedManifest) throw new Error('manifest_not_found');
-      const manifestSha256 = this.verifyManifest(
-        signedManifest,
+      if (!deployment) throw new Error('deployment_not_found');
+      await this.applyVerifiedDeployment(
         workspaceId,
-        version
-      );
-      const manifest = signedManifest.manifest;
-      const previous = this.snapshots.get(workspaceId) ?? null;
-      const prevManifest = previous?.manifest ?? null;
-      const refs = this.refsNeedingFetch(manifest, prevManifest);
-      let fetched: Record<string, any> | null = {};
-      if (refs.length > 0) {
-        fetched = await this.opts.client.fetchArtifactsBatch(
-          ctx,
-          workspaceId,
-          refs
-        );
-        if (!fetched) throw new Error('artifacts_fetch_failed');
-        for (const ref of refs) {
-          const key = artifactRefId(ref);
-          const artifact = fetched[key];
-          if (artifact === undefined || artifact === null) {
-            throw new Error(`artifact_missing:${key}`);
-          }
-          const descriptor = this.descriptorForRef(manifest, ref);
-          if (!descriptor || !verifyArtifactHash(artifact, descriptor)) {
-            throw new Error(`artifact_hash_mismatch:${key}`);
-          }
-        }
-      }
-
-      for (const ref of refs) {
-        const key = artifactRefId(ref);
-        const artifact = fetched![key];
-        await this.opts.store.set(
-          artifactKey(ref.type, ref.id, ref.version),
-          artifact
-        );
-        if (ref.type === 'key' && artifact) {
-          await this.indexKeyArtifact(workspaceId, artifact, version);
-        }
-      }
-      await this.opts.store.set(
-        manifestKey(workspaceId, version),
-        signedManifest
-      );
-      const now = this.now();
-      this.snapshots.set(workspaceId, {
+        deployment,
         version,
-        signedManifest,
-        manifest,
-        lastCheckedAt: now,
-      });
-      await this.reconcileWorkspaceState(workspaceId, manifest, version);
-      await this.reportSync(ctx, {
-        workspaceId,
-        version,
-        manifestSha256,
-        status: 'applied',
-      });
+        ctx,
+        true
+      );
       return true;
     } catch (err: any) {
       await this.reportSync(ctx, {

@@ -4,13 +4,12 @@ import { createHash } from 'crypto';
 import { HEADER_KEYS } from '../../globals';
 import { ConfigSyncClient, SyncContext, httpConfigSyncClient } from './client';
 import {
-  ArtifactStoreLike,
-  createArtifactStore,
-  defaultArtifactStore,
+  DeploymentStoreLike,
+  createDeploymentStore,
+  defaultDeploymentStore,
 } from './store';
 import { WorkspaceSyncer } from './syncer';
 import { getSharedConfigCache, SharedConfigCacheLike } from './sharedCache';
-import { artifactKey } from './keys';
 
 function parseInlineConfig(configHeader?: string): boolean {
   if (!configHeader) return false;
@@ -38,7 +37,7 @@ function globalEnv(key: string): string | undefined {
 
 export interface ResolverOptions {
   client?: ConfigSyncClient;
-  store?: ArtifactStoreLike;
+  store?: DeploymentStoreLike;
   syncer?: WorkspaceSyncer;
   now?: () => number;
   pollIntervalMs?: number;
@@ -54,8 +53,8 @@ export function createConfigResolver(options: ResolverOptions = {}) {
   const store =
     options.store ??
     (options.sharedCache !== undefined
-      ? createArtifactStore(sharedCache)
-      : defaultArtifactStore);
+      ? createDeploymentStore(sharedCache)
+      : defaultDeploymentStore);
   const pollIntervalMs =
     options.pollIntervalMs ?? Number(globalEnv('CONFIG_SYNC_POLL_MS') || 45000);
   const syncer =
@@ -151,17 +150,16 @@ export function createConfigResolver(options: ResolverOptions = {}) {
       if (!snapshot) {
         return c.json({ status: 'failure', error: 'manifest_not_found' }, 503);
       }
+      const bundle = snapshot.bundle;
 
       let keyArtifact: any = null;
       if (keyInfo?.keyId) {
-        const descriptor = snapshot.manifest.keys[keyInfo.keyId];
-        if (descriptor === undefined) {
+        const keyEntry = bundle.keys?.[keyInfo.keyId];
+        if (keyEntry === undefined) {
           return c.json({ status: 'failure', error: 'invalid_api_key' }, 401);
         }
-        keyArtifact = await store.get(
-          artifactKey('key', keyInfo.keyId, descriptor.version)
-        );
-        if (!keyArtifact || keyArtifact.status !== 'active') {
+        keyArtifact = keyEntry;
+        if (keyArtifact.status !== 'active') {
           return c.json({ status: 'failure', error: 'invalid_api_key' }, 401);
         }
         if (keyHash && keyArtifact.keyHash && keyArtifact.keyHash !== keyHash) {
@@ -180,47 +178,33 @@ export function createConfigResolver(options: ResolverOptions = {}) {
       if (!resolvedRoutingConfigId) {
         return c.json({ status: 'failure', error: 'no_routing_config' }, 404);
       }
-      const configDescriptor =
-        snapshot.manifest.routingConfigs[resolvedRoutingConfigId];
-      if (configDescriptor === undefined) {
+      const routingConfigEntry =
+        bundle.routingConfigs?.[resolvedRoutingConfigId];
+      if (routingConfigEntry === undefined) {
         return c.json(
           { status: 'failure', error: 'routing_config_not_found' },
           404
         );
       }
-      const routingConfigArtifact = await store.get(
-        artifactKey('rcfg', resolvedRoutingConfigId, configDescriptor.version)
-      );
-      if (!routingConfigArtifact) {
-        return c.json({ status: 'failure', error: 'artifact_not_found' }, 503);
-      }
+      const routingConfigArtifact = {
+        routingConfigId: resolvedRoutingConfigId,
+        config: routingConfigEntry.config,
+      };
 
-      let settingsArtifact: any = null;
-      if (snapshot.manifest.gatewaySettings) {
-        settingsArtifact = await store.get(
-          artifactKey(
-            'gs',
-            workspaceId,
-            snapshot.manifest.gatewaySettings.version
-          )
-        );
-      }
-      const gatewaySettings = settingsArtifact?.gatewaySettings ?? {};
+      const gatewaySettingsEntry = bundle.gatewaySettings ?? {
+        gatewaySettings: {},
+        policies: { rules: [] },
+      };
+      const gatewaySettings = gatewaySettingsEntry.gatewaySettings ?? {};
 
       let rules: any[] = [];
       if (keyArtifact?.policies?.rules) {
         rules = keyArtifact.policies.rules;
       } else {
-        rules = settingsArtifact?.policies?.rules ?? [];
+        rules = gatewaySettingsEntry.policies?.rules ?? [];
       }
 
-      let prices: any[] = [];
-      if (snapshot.manifest.prices) {
-        const priceArtifact = await store.get(
-          artifactKey('price', workspaceId, snapshot.manifest.prices.version)
-        );
-        prices = priceArtifact?.prices ?? [];
-      }
+      const prices = bundle.prices ?? [];
 
       c.set('policyContext', {
         workspaceId,
@@ -247,7 +231,7 @@ export function createConfigResolver(options: ResolverOptions = {}) {
 
 export const defaultSyncer = new WorkspaceSyncer({
   client: httpConfigSyncClient,
-  store: defaultArtifactStore,
+  store: defaultDeploymentStore,
   pollIntervalMs: Number(globalEnv('CONFIG_SYNC_POLL_MS') || 45000),
   sharedCache: getSharedConfigCache(),
 });

@@ -1,10 +1,5 @@
-import {
-  ArtifactType,
-  artifactRedisKey,
-  deploymentRedisKey,
-  manifestRedisKey,
-} from './artifacts';
-import type { SignedManifest } from './signing';
+import { deploymentBundleRedisKey, deploymentRedisKey } from './artifacts';
+import type { SignedDeployment } from './signing';
 
 export interface KeyValueClient {
   get(key: string): Promise<string | null>;
@@ -13,52 +8,31 @@ export interface KeyValueClient {
   keys(pattern: string): Promise<string[]>;
 }
 
-export interface ArtifactStore {
-  putArtifact(
-    type: ArtifactType,
-    id: string,
-    version: number,
-    artifact: any
-  ): Promise<void>;
-  getArtifact<T = any>(
-    type: ArtifactType,
-    id: string,
-    version: number
-  ): Promise<T | null>;
-  putManifest(
+export interface DeploymentStore {
+  putDeployment(
     workspaceId: string,
     version: number,
-    manifest: SignedManifest
+    deployment: SignedDeployment
   ): Promise<void>;
-  getManifest(
+  getDeployment(
     workspaceId: string,
     version: number
-  ): Promise<SignedManifest | null>;
+  ): Promise<SignedDeployment | null>;
   setDeploymentVersion(workspaceId: string, version: number): Promise<void>;
   getDeploymentVersion(workspaceId: string): Promise<number | null>;
   delete(...keys: string[]): Promise<void>;
 }
 
-export function createArtifactStore(kv: KeyValueClient): ArtifactStore {
+export function createDeploymentStore(kv: KeyValueClient): DeploymentStore {
   return {
-    async putArtifact(type, id, version, artifact) {
+    async putDeployment(workspaceId, version, deployment) {
       await kv.set(
-        artifactRedisKey(type, id, version),
-        JSON.stringify(artifact)
+        deploymentBundleRedisKey(workspaceId, version),
+        JSON.stringify(deployment)
       );
     },
-    async getArtifact(type, id, version) {
-      const raw = await kv.get(artifactRedisKey(type, id, version));
-      return raw ? JSON.parse(raw) : null;
-    },
-    async putManifest(workspaceId, version, manifest) {
-      await kv.set(
-        manifestRedisKey(workspaceId, version),
-        JSON.stringify(manifest)
-      );
-    },
-    async getManifest(workspaceId, version) {
-      const raw = await kv.get(manifestRedisKey(workspaceId, version));
+    async getDeployment(workspaceId, version) {
+      const raw = await kv.get(deploymentBundleRedisKey(workspaceId, version));
       return raw ? JSON.parse(raw) : null;
     },
     async setDeploymentVersion(workspaceId, version) {

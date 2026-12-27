@@ -87,6 +87,7 @@ CREATE TABLE workspace_deployments (
   note TEXT,
   error TEXT,
   source_snapshot JSONB NOT NULL,
+  bundle JSONB,
   manifest JSONB,
   manifest_sha256 TEXT,
   manifest_signature TEXT,

@@ -7,7 +7,7 @@ export * from './crypto';
 export * from './envelope';
 export * from './artifacts';
 export * from './compilers';
-export * from './artifactStore';
+export * from './deploymentStore';
 export * from './guardrails';
 export * from './snapshot';
 export * from './signing';

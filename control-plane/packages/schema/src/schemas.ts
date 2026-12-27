@@ -40,7 +40,7 @@ export const apiKeyUpdateSchema = z.object({
 
 export const syncReportSchema = z.object({
   instanceId: z.string().uuid(),
-  protocolVersion: z.literal(1),
+  protocolVersion: z.literal(2),
   reports: z
     .array(
       z.object({

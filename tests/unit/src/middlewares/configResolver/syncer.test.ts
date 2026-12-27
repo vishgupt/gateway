@@ -1,55 +1,26 @@
 import { WorkspaceSyncer } from '../../../../../src/middlewares/configResolver/syncer';
-import { createArtifactStore } from '../../../../../src/middlewares/configResolver/store';
+import { createDeploymentStore } from '../../../../../src/middlewares/configResolver/store';
 import { createMemorySharedConfigCache } from '../../../../helpers/memorySharedConfigCache';
 import {
-  artifactDescriptor,
   setupTestSigningEnv,
-  signedTestManifest,
+  signedTestDeployment,
+  testBundle,
 } from '../../../../helpers/signing';
 
 function makeClient(overrides: any = {}) {
   return {
     bootstrap: jest.fn(),
     fetchDeployments: jest.fn(),
-    fetchManifest: jest.fn(),
-    fetchArtifactsBatch: jest.fn(),
+    fetchDeployment: jest.fn(),
+    reportSync: jest.fn().mockResolvedValue(undefined),
     ...overrides,
   } as any;
 }
 
 const ctx = { baseUrl: 'http://cs.local', token: 'tok' };
 
-function manifest(
-  workspaceId: string,
-  version: number,
-  artifacts: Record<string, any>
-) {
-  return {
-    protocolVersion: 1 as const,
-    workspaceId,
-    version,
-    routingConfigs: Object.fromEntries(
-      Object.entries(artifacts)
-        .filter(([key]) => key.startsWith('rcfg:'))
-        .map(([key, artifact]) => [
-          key.slice(5),
-          artifactDescriptor(version, artifact),
-        ])
-    ),
-    keys: Object.fromEntries(
-      Object.entries(artifacts)
-        .filter(([key]) => key.startsWith('key:'))
-        .map(([key, artifact]) => [
-          key.slice(4),
-          artifactDescriptor(version, artifact),
-        ])
-    ),
-    gatewaySettings: artifactDescriptor(
-      version,
-      artifacts['gs'] ?? { gatewaySettings: {}, policies: { rules: [] } }
-    ),
-    prices: artifactDescriptor(version, artifacts['price'] ?? { prices: [] }),
-  };
+function bundle(workspaceId: string, overrides: Record<string, any> = {}) {
+  return testBundle({ workspaceId, ...overrides });
 }
 
 describe('WorkspaceSyncer', () => {
@@ -58,23 +29,22 @@ describe('WorkspaceSyncer', () => {
   it('polls only when interval elapsed and swaps on deployment change', async () => {
     let now = 1000;
     const client = makeClient();
-    const store = createArtifactStore();
     const syncer = new WorkspaceSyncer({
       client,
-      store,
+      store: createDeploymentStore(),
       pollIntervalMs: 1000,
       now: () => now,
+      sharedCache: null,
     });
-    const rcfg = {
-      routingConfigId: 'cfg-1',
-      config: { provider: 'openai' },
-    };
-    const m1 = manifest('ws-1', 1, { 'rcfg:cfg-1': rcfg });
+    const b1 = bundle('ws-1', {
+      routingConfigs: {
+        'cfg-1': { config: { provider: 'openai' } },
+      },
+    });
     await syncer.seedFromBootstrap({
       workspaceId: 'ws-1',
       version: 1,
-      signedManifest: signedTestManifest(m1),
-      artifacts: { routingConfig: rcfg },
+      deployment: signedTestDeployment('ws-1', 1, b1),
     });
 
     now = 1500;
@@ -87,11 +57,10 @@ describe('WorkspaceSyncer', () => {
     expect(client.fetchDeployments).toHaveBeenCalledWith(ctx, ['ws-1']);
 
     now = 4000;
-    const rcfg2 = {
-      routingConfigId: 'cfg-1',
-      config: { provider: 'openai', apiKey: 'new' },
-    };
-    const price2 = {
+    const b2 = bundle('ws-1', {
+      routingConfigs: {
+        'cfg-1': { config: { provider: 'openai', apiKey: 'new' } },
+      },
       prices: [
         {
           provider: 'openai',
@@ -100,27 +69,17 @@ describe('WorkspaceSyncer', () => {
           outputCostPerMillion: 2,
         },
       ],
-    };
-    const m2 = manifest('ws-1', 2, {
-      'rcfg:cfg-1': rcfg2,
-      price: price2,
     });
     client.fetchDeployments.mockResolvedValueOnce({ 'ws-1': 2 });
-    client.fetchManifest.mockResolvedValueOnce(signedTestManifest(m2));
-    const gs2 = { gatewaySettings: {}, policies: { rules: [] } };
-    client.fetchArtifactsBatch.mockResolvedValueOnce({
-      'rcfg:cfg-1:2': rcfg2,
-      'gs:ws-1:2': gs2,
-      'price:ws-1:2': price2,
-    });
+    client.fetchDeployment.mockResolvedValueOnce(
+      signedTestDeployment('ws-1', 2, b2)
+    );
     await syncer.ensureFresh('ws-1', ctx);
-    expect(client.fetchArtifactsBatch).toHaveBeenCalledWith(ctx, 'ws-1', [
-      expect.objectContaining({ type: 'rcfg', id: 'cfg-1', version: 2 }),
-      expect.objectContaining({ type: 'gs', id: 'ws-1', version: 2 }),
-      expect.objectContaining({ type: 'price', id: 'ws-1', version: 2 }),
-    ]);
-    const snap = syncer.getSnapshot('ws-1');
-    expect(snap?.version).toBe(2);
+    expect(client.fetchDeployment).toHaveBeenCalledWith(ctx, 'ws-1', 2);
+    expect(syncer.getSnapshot('ws-1')?.version).toBe(2);
+    expect(
+      syncer.getSnapshot('ws-1')?.bundle.routingConfigs['cfg-1'].config
+    ).toEqual({ provider: 'openai', apiKey: 'new' });
   });
 
   it('keeps old snapshot when fetch fails', async () => {
@@ -128,16 +87,15 @@ describe('WorkspaceSyncer', () => {
     const client = makeClient();
     const syncer = new WorkspaceSyncer({
       client,
-      store: createArtifactStore(),
+      store: createDeploymentStore(),
       pollIntervalMs: 100,
       now: () => now,
+      sharedCache: null,
     });
-    const m1 = manifest('ws-1', 1, {});
     await syncer.seedFromBootstrap({
       workspaceId: 'ws-1',
       version: 1,
-      signedManifest: signedTestManifest(m1),
-      artifacts: {},
+      deployment: signedTestDeployment('ws-1', 1, bundle('ws-1')),
     });
     now = 500;
     client.fetchDeployments.mockRejectedValueOnce(new Error('down'));
@@ -150,32 +108,30 @@ describe('WorkspaceSyncer', () => {
     const client = makeClient();
     const syncer = new WorkspaceSyncer({
       client,
-      store: createArtifactStore(),
+      store: createDeploymentStore(),
       pollIntervalMs: 100,
       now: () => now,
+      sharedCache: null,
     });
-    const m1 = {
-      protocolVersion: 1 as const,
+    const b1 = bundle('ws-del', {
+      keys: {
+        'key-del': {
+          keyId: 'key-del',
+          keyHash: 'hash-del',
+          status: 'active',
+          scopes: [],
+          defaultRoutingConfigId: null,
+          expiresAt: null,
+          policies: { rules: [] },
+        },
+      },
+    });
+    await syncer.seedFromBootstrap({
       workspaceId: 'ws-del',
       version: 1,
-      routingConfigs: {},
-      keys: { 'key-del': artifactDescriptor(1, { keyId: 'key-del' }) },
-      gatewaySettings: artifactDescriptor(1, {
-        gatewaySettings: {},
-        policies: { rules: [] },
-      }),
-      prices: artifactDescriptor(1, { prices: [] }),
-    };
-    await syncer.seedFromBootstrap(
-      {
-        workspaceId: 'ws-del',
-        version: 1,
-        keyId: 'key-del',
-        signedManifest: signedTestManifest(m1),
-        artifacts: {},
-      },
-      'hash-del'
-    );
+      keyId: 'key-del',
+      deployment: signedTestDeployment('ws-del', 1, b1),
+    });
     expect(syncer.getKeyInfo('hash-del')).toEqual({
       workspaceId: 'ws-del',
       keyId: 'key-del',
@@ -188,26 +144,38 @@ describe('WorkspaceSyncer', () => {
     expect(syncer.getKeyInfo('hash-del')).toBeUndefined();
   });
 
-  it('indexes key hashes from bootstrap and updates them on deployment', async () => {
+  it('indexes key hashes from bundles and updates them on deployment', async () => {
     let now = 0;
     const client = makeClient();
     const syncer = new WorkspaceSyncer({
       client,
-      store: createArtifactStore(),
+      store: createDeploymentStore(),
       pollIntervalMs: 100,
       now: () => now,
+      sharedCache: null,
     });
-    const k1 = { keyId: 'k1', keyHash: 'h1', status: 'active' };
-    const k2 = { keyId: 'k2', keyHash: 'h2', status: 'active' };
-    const m1 = manifest('ws-keys', 1, {
-      'key:k1': k1,
-      'key:k2': k2,
+    const key = (keyId: string, keyHash: string) => ({
+      keyId,
+      keyHash,
+      status: 'active',
+      scopes: [],
+      defaultRoutingConfigId: null,
+      expiresAt: null,
+      policies: { rules: [] },
     });
     await syncer.seedFromBootstrap({
       workspaceId: 'ws-keys',
       version: 1,
-      signedManifest: signedTestManifest(m1),
-      artifacts: { keys: { k1, k2 } },
+      deployment: signedTestDeployment(
+        'ws-keys',
+        1,
+        bundle('ws-keys', {
+          keys: {
+            k1: key('k1', 'h1'),
+            k2: key('k2', 'h2'),
+          },
+        })
+      ),
     });
     expect(syncer.getKeyInfo('h1')).toEqual({
       workspaceId: 'ws-keys',
@@ -219,20 +187,16 @@ describe('WorkspaceSyncer', () => {
     });
 
     now = 500;
-    const k1New = { keyId: 'k1', keyHash: 'h1-new', status: 'active' };
-    const k3 = { keyId: 'k3', keyHash: 'h3', status: 'active' };
-    const m2 = manifest('ws-keys', 2, {
-      'key:k1': k1New,
-      'key:k3': k3,
+    const b2 = bundle('ws-keys', {
+      keys: {
+        k1: key('k1', 'h1-new'),
+        k3: key('k3', 'h3'),
+      },
     });
     client.fetchDeployments.mockResolvedValueOnce({ 'ws-keys': 2 });
-    client.fetchManifest.mockResolvedValueOnce(signedTestManifest(m2));
-    client.fetchArtifactsBatch.mockResolvedValueOnce({
-      'key:k1:2': k1New,
-      'key:k3:2': k3,
-      'gs:ws-keys:2': { gatewaySettings: {}, policies: { rules: [] } },
-      'price:ws-keys:2': { prices: [] },
-    });
+    client.fetchDeployment.mockResolvedValueOnce(
+      signedTestDeployment('ws-keys', 2, b2)
+    );
     await syncer.ensureFresh('ws-keys', ctx);
 
     expect(syncer.getKeyInfo('h1')).toBeUndefined();
@@ -246,6 +210,7 @@ describe('WorkspaceSyncer', () => {
       keyId: 'k3',
     });
   });
+
   it('elects one leader and updates followers from shared Redis cache', async () => {
     let now = 1000;
     const shared = createMemorySharedConfigCache();
@@ -253,7 +218,7 @@ describe('WorkspaceSyncer', () => {
     const followerClient = makeClient();
     const leader = new WorkspaceSyncer({
       client: leaderClient,
-      store: createArtifactStore(shared),
+      store: createDeploymentStore(shared),
       pollIntervalMs: 100,
       now: () => now,
       sharedCache: shared,
@@ -261,48 +226,59 @@ describe('WorkspaceSyncer', () => {
     });
     const follower = new WorkspaceSyncer({
       client: followerClient,
-      store: createArtifactStore(shared),
+      store: createDeploymentStore(shared),
       pollIntervalMs: 100,
       now: () => now,
       sharedCache: shared,
       instanceId: 'follower-1',
     });
-    const key1 = { keyId: 'k1', keyHash: 'h1', status: 'active' };
-    const rcfg1 = { routingConfigId: 'cfg-1', config: { provider: 'openai' } };
-    const m1 = manifest('ws-shared', 1, {
-      'key:k1': key1,
-      'rcfg:cfg-1': rcfg1,
-    });
+    const key1 = {
+      keyId: 'k1',
+      keyHash: 'h1',
+      status: 'active',
+      scopes: [],
+      defaultRoutingConfigId: 'cfg-1',
+      expiresAt: null,
+      policies: { rules: [] },
+    };
+    const m1 = signedTestDeployment(
+      'ws-shared',
+      1,
+      bundle('ws-shared', {
+        keys: { k1: key1 },
+        routingConfigs: { 'cfg-1': { config: { provider: 'openai' } } },
+      })
+    );
     const boot = {
       workspaceId: 'ws-shared',
       version: 1,
-      signedManifest: signedTestManifest(m1),
-      artifacts: { keys: { k1: key1 }, routingConfig: rcfg1 },
+      deployment: m1,
     };
     await leader.seedFromBootstrap(boot);
     await follower.seedFromBootstrap(boot);
 
     now = 2000;
-    const rcfg2 = {
-      routingConfigId: 'cfg-1',
-      config: { provider: 'openai', apiKey: 'new' },
+    const key2 = {
+      keyId: 'k1',
+      keyHash: 'h1',
+      status: 'active',
+      scopes: [],
+      defaultRoutingConfigId: 'cfg-1',
+      expiresAt: null,
+      policies: { rules: [] },
     };
-    const gs2 = { gatewaySettings: {}, policies: { rules: [] } };
-    const price2 = { prices: [] };
-    const m2 = manifest('ws-shared', 2, {
-      'key:k1': key1,
-      'rcfg:cfg-1': rcfg2,
-      gs: gs2,
-      'price:price2': price2,
-    });
+    const deployment2 = signedTestDeployment(
+      'ws-shared',
+      2,
+      bundle('ws-shared', {
+        keys: { k1: key2 },
+        routingConfigs: {
+          'cfg-1': { config: { provider: 'openai', apiKey: 'new' } },
+        },
+      })
+    );
     leaderClient.fetchDeployments.mockResolvedValueOnce({ 'ws-shared': 2 });
-    leaderClient.fetchManifest.mockResolvedValueOnce(signedTestManifest(m2));
-    leaderClient.fetchArtifactsBatch.mockResolvedValueOnce({
-      'key:k1:2': key1,
-      'rcfg:cfg-1:2': rcfg2,
-      'gs:ws-shared:2': gs2,
-      'price:ws-shared:2': price2,
-    });
+    leaderClient.fetchDeployment.mockResolvedValueOnce(deployment2);
     await leader.pollDue(ctx);
     expect(leader.getSnapshot('ws-shared')?.version).toBe(2);
     expect(shared.versions.get('ws-shared')).toBe(2);
@@ -317,44 +293,45 @@ describe('WorkspaceSyncer', () => {
     expect(followerClient.fetchDeployments).not.toHaveBeenCalled();
   });
 
-  it('hydrates a cold pod from shared cache directories without control plane', async () => {
+  it('hydrates a cold pod from shared cache without control plane', async () => {
     let now = 1000;
     const shared = createMemorySharedConfigCache();
     const writerClient = makeClient();
     const writer = new WorkspaceSyncer({
       client: writerClient,
-      store: createArtifactStore(shared),
+      store: createDeploymentStore(shared),
       pollIntervalMs: 100,
       now: () => now,
       sharedCache: shared,
       instanceId: 'writer',
     });
-    const key1 = { keyId: 'k1', keyHash: 'h1', status: 'active' };
-    const rcfg1 = { routingConfigId: 'cfg-1', config: { provider: 'openai' } };
-    const gs1 = { gatewaySettings: {}, policies: { rules: [] } };
-    const price1 = { prices: [] };
-    const m1 = manifest('ws-cold', 1, {
-      'key:k1': key1,
-      'rcfg:cfg-1': rcfg1,
-      gs: gs1,
-      price: price1,
-    });
+    const key1 = {
+      keyId: 'k1',
+      keyHash: 'h1',
+      status: 'active',
+      scopes: [],
+      defaultRoutingConfigId: 'cfg-1',
+      expiresAt: null,
+      policies: { rules: [] },
+    };
+    const deployment = signedTestDeployment(
+      'ws-cold',
+      1,
+      bundle('ws-cold', {
+        keys: { k1: key1 },
+        routingConfigs: { 'cfg-1': { config: { provider: 'openai' } } },
+      })
+    );
     await writer.seedFromBootstrap({
       workspaceId: 'ws-cold',
       version: 1,
-      signedManifest: signedTestManifest(m1),
-      artifacts: {
-        keys: { k1: key1 },
-        routingConfig: rcfg1,
-        gatewaySettings: gs1,
-        prices: price1,
-      },
+      deployment,
     });
 
     const coldClient = makeClient();
     const cold = new WorkspaceSyncer({
       client: coldClient,
-      store: createArtifactStore(shared),
+      store: createDeploymentStore(shared),
       pollIntervalMs: 100,
       now: () => now,
       sharedCache: shared,
@@ -379,7 +356,7 @@ describe('WorkspaceSyncer', () => {
     });
     expect(cold.getSnapshot('ws-cold')?.version).toBe(1);
     expect(coldClient.fetchDeployments).not.toHaveBeenCalled();
-    expect(coldClient.fetchManifest).not.toHaveBeenCalled();
+    expect(coldClient.fetchDeployment).not.toHaveBeenCalled();
     expect(coldClient.bootstrap).not.toHaveBeenCalled();
   });
 });

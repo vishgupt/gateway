@@ -1,15 +1,14 @@
 import { decryptJson } from './crypto';
-import { compileRoutingConfigArtifact } from './compilers';
-import { compileKeyArtifact } from './compilers';
-import { compileGatewaySettingsArtifact } from './compilers';
-import { compilePriceArtifact } from './compilers';
+import { compileRoutingConfig, compileKey } from './compilers';
+import { compileGatewaySettings, compilePrices } from './compilers';
 import { effectivePolicyRules } from './policies';
 import { resolveGatewaySettings } from './gatewaySettings';
 import type {
-  RoutingConfigArtifact,
-  KeyArtifact,
-  GatewaySettingsArtifact,
-  PriceArtifact,
+  DeploymentBundle,
+  RoutingConfigBundleEntry,
+  KeyBundleEntry,
+  GatewaySettingsBundleEntry,
+  PriceBundleEntry,
 } from './artifacts';
 
 export interface WorkspaceSnapshot {
@@ -149,9 +148,8 @@ function resolveGuardrailsForConfig(
 
 export async function compileRoutingConfigFromSnapshot(
   snapshot: WorkspaceSnapshot,
-  routingConfigId: string,
-  version: number
-): Promise<RoutingConfigArtifact | null> {
+  routingConfigId: string
+): Promise<RoutingConfigBundleEntry | null> {
   const row = snapshot.routing_configs.find((c) => c.id === routingConfigId);
   if (!row) return null;
   const config = resolveGuardrailsForConfig(row.config ?? {}, snapshot);
@@ -170,10 +168,7 @@ export async function compileRoutingConfigFromSnapshot(
       ),
     };
   };
-  return compileRoutingConfigArtifact({
-    workspaceId: snapshot.workspace_id,
-    routingConfigId,
-    artifactVersion: version,
+  return compileRoutingConfig({
     config,
     providerLookup,
   });
@@ -181,20 +176,17 @@ export async function compileRoutingConfigFromSnapshot(
 
 export function compileKeyFromSnapshot(
   snapshot: WorkspaceSnapshot,
-  keyId: string,
-  version: number
-): KeyArtifact | null {
+  keyId: string
+): KeyBundleEntry | null {
   const key = snapshot.api_keys.find((k) => k.id === keyId);
   if (!key) return null;
   const { workspaceRules, keyRules } = effectivePolicyRules(
     snapshot.policies,
     snapshot.api_keys.map((k) => k.id)
   );
-  return compileKeyArtifact({
-    workspaceId: snapshot.workspace_id,
+  return compileKey({
     keyId: key.id,
     keyHash: key.key_hash ?? '',
-    artifactVersion: version,
     status: key.status === 'active' ? 'active' : 'revoked',
     scopes: key.scopes ?? [],
     defaultRoutingConfigId: key.default_routing_config_id ?? null,
@@ -204,16 +196,13 @@ export function compileKeyFromSnapshot(
 }
 
 export function compileGatewaySettingsFromSnapshot(
-  snapshot: WorkspaceSnapshot,
-  version: number
-): GatewaySettingsArtifact {
+  snapshot: WorkspaceSnapshot
+): GatewaySettingsBundleEntry {
   const { workspaceRules } = effectivePolicyRules(
     snapshot.policies,
     snapshot.api_keys.map((k) => k.id)
   );
-  return compileGatewaySettingsArtifact({
-    workspaceId: snapshot.workspace_id,
-    artifactVersion: version,
+  return compileGatewaySettings({
     gatewaySettings: resolveGatewaySettings(
       snapshot.org_gateway_settings,
       snapshot.workspace_gateway_settings
@@ -222,18 +211,33 @@ export function compileGatewaySettingsFromSnapshot(
   });
 }
 
-export function compilePriceFromSnapshot(
-  snapshot: WorkspaceSnapshot,
-  version: number
-): PriceArtifact {
-  return compilePriceArtifact({
+export function compilePricesFromSnapshot(
+  snapshot: WorkspaceSnapshot
+): PriceBundleEntry[] {
+  return compilePrices({ prices: snapshot.model_prices });
+}
+
+export async function compileDeploymentBundleFromSnapshot(
+  snapshot: WorkspaceSnapshot
+): Promise<DeploymentBundle> {
+  const routingConfigs: Record<string, RoutingConfigBundleEntry> = {};
+  for (const cfg of snapshot.routing_configs) {
+    const entry = await compileRoutingConfigFromSnapshot(snapshot, cfg.id);
+    if (!entry) throw new Error(`routing_config_not_found:${cfg.id}`);
+    routingConfigs[cfg.id] = entry;
+  }
+  const keys: Record<string, KeyBundleEntry> = {};
+  for (const key of snapshot.api_keys) {
+    const entry = compileKeyFromSnapshot(snapshot, key.id);
+    if (!entry) throw new Error(`api_key_not_found:${key.id}`);
+    keys[key.id] = entry;
+  }
+  return {
+    schemaVersion: 1,
     workspaceId: snapshot.workspace_id,
-    artifactVersion: version,
-    prices: (snapshot.model_prices ?? []).map((p) => ({
-      provider: p.provider,
-      model: p.model,
-      input_cost_per_million: p.input_cost_per_million,
-      output_cost_per_million: p.output_cost_per_million,
-    })),
-  });
+    routingConfigs,
+    keys,
+    gatewaySettings: compileGatewaySettingsFromSnapshot(snapshot),
+    prices: compilePricesFromSnapshot(snapshot),
+  };
 }

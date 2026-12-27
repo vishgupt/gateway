@@ -61,7 +61,14 @@ return {allowed, waitMs, tokens}
 `;
 
 export function createRedisPolicyStateStore(redisUrl: string) {
-  const client = new Redis(redisUrl);
+  const client = new Redis(redisUrl, {
+    maxRetriesPerRequest: 1,
+    connectTimeout: 1000,
+    commandTimeout: 1000,
+    retryStrategy: (times: number) =>
+      Math.min(1000 * 2 ** Math.min(times, 5), 30000),
+  });
+  client.on('error', () => {});
 
   const runTokenBucket = async (
     key: string,

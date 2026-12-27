@@ -14,7 +14,7 @@ import { createModelPriceRepo } from './repositories/modelPrices';
 import { modelPriceRoutes } from './routes/modelPrices';
 import { createWorkspaceRepo } from './repositories/workspaces';
 import { gatewaySettingsRoutes } from './routes/gatewaySettings';
-import { ArtifactStore } from '@gateway/control-schema';
+import { DeploymentStore } from '@gateway/control-schema';
 import { loginHandler, meHandler, switchHandler } from './routes/auth';
 import { mountUi } from './uiStatic';
 import { createOrganizationRepo } from './repositories/organizations';
@@ -27,7 +27,7 @@ export interface AdminAppDeps {
     query: (...args: any[]) => Promise<any>;
     connect?: (...args: any[]) => Promise<any>;
   };
-  store?: ArtifactStore;
+  store?: DeploymentStore;
 }
 
 export function createAdminApp(deps: AdminAppDeps): Hono<AdminEnv> {

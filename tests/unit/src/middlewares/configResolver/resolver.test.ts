@@ -2,24 +2,20 @@ import { Hono } from 'hono';
 import { createHash } from 'crypto';
 import { createConfigResolver } from '../../../../../src/middlewares/configResolver';
 import { httpConfigSyncClient } from '../../../../../src/middlewares/configResolver/client';
-import { createArtifactStore } from '../../../../../src/middlewares/configResolver/store';
-import {
-  artifactKey,
-  manifestKey,
-} from '../../../../../src/middlewares/configResolver/keys';
+import { deploymentKey } from '../../../../../src/middlewares/configResolver/keys';
+import { createDeploymentStore } from '../../../../../src/middlewares/configResolver/store';
 import { createMemorySharedConfigCache } from '../../../../helpers/memorySharedConfigCache';
 import {
-  artifactDescriptor,
   setupTestSigningEnv,
-  signedTestManifest,
+  signedTestDeployment,
+  testBundle,
 } from '../../../../helpers/signing';
 
 jest.mock('../../../../../src/middlewares/configResolver/client', () => ({
   httpConfigSyncClient: {
     bootstrap: jest.fn(),
     fetchDeployments: jest.fn(),
-    fetchManifest: jest.fn(),
-    fetchArtifactsBatch: jest.fn(),
+    fetchDeployment: jest.fn(),
     reportSync: jest.fn().mockResolvedValue(undefined),
   },
 }));
@@ -27,8 +23,7 @@ jest.mock('../../../../../src/middlewares/configResolver/client', () => ({
 const mockedClient = httpConfigSyncClient as unknown as {
   bootstrap: jest.Mock;
   fetchDeployments: jest.Mock;
-  fetchManifest: jest.Mock;
-  fetchArtifactsBatch: jest.Mock;
+  fetchDeployment: jest.Mock;
   reportSync: jest.Mock;
 };
 
@@ -51,40 +46,42 @@ function makeApp(pollIntervalMs = 60000, sharedCache: any = null) {
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 const ctx = { baseUrl: 'http://cs.local', token: 'tok' };
 
-function manifestFor(
-  workspaceId: string,
-  version: number,
-  artifacts: Record<string, any>
+function keyEntry(
+  keyId: string,
+  keyHash: string,
+  overrides: Record<string, any> = {}
 ) {
   return {
-    protocolVersion: 1 as const,
-    workspaceId,
-    version,
-    routingConfigs: Object.fromEntries(
-      Object.entries(artifacts)
-        .filter(([key]) => key.startsWith('rcfg:'))
-        .map(([key, artifact]) => [
-          key.slice(5),
-          artifactDescriptor(version, artifact),
-        ])
-    ),
-    keys: Object.fromEntries(
-      Object.entries(artifacts)
-        .filter(([key]) => key.startsWith('key:'))
-        .map(([key, artifact]) => [
-          key.slice(4),
-          artifactDescriptor(version, artifact),
-        ])
-    ),
-    gatewaySettings: artifactDescriptor(
-      version,
-      artifacts['gs'] ?? { gatewaySettings: {}, policies: { rules: [] } }
-    ),
-    prices: artifactDescriptor(version, artifacts['price'] ?? { prices: [] }),
+    keyId,
+    keyHash,
+    status: 'active',
+    scopes: [],
+    defaultRoutingConfigId: 'cfg-1',
+    expiresAt: null,
+    policies: { rules: [] },
+    ...overrides,
   };
 }
 
-describe('configResolver (version-based)', () => {
+function bundleFor(workspaceId: string, overrides: Record<string, any> = {}) {
+  return testBundle({ workspaceId, ...overrides });
+}
+
+function bootstrapData(
+  workspaceId: string,
+  version: number,
+  bundle: any,
+  keyId?: string
+) {
+  return {
+    workspaceId,
+    version,
+    ...(keyId ? { keyId } : {}),
+    deployment: signedTestDeployment(workspaceId, version, bundle),
+  };
+}
+
+describe('configResolver (bundle protocol)', () => {
   beforeAll(() => {
     process.env.CONFIG_SERVICE_URL = 'http://cs.local';
     process.env.CONFIG_SERVICE_TOKEN = 'tok';
@@ -103,11 +100,8 @@ describe('configResolver (version-based)', () => {
     expect(mockedClient.bootstrap).not.toHaveBeenCalled();
   });
 
-  it('bootstraps on cold miss and serves compiled config', async () => {
-    const keyArtifact = {
-      keyId: 'key-1',
-      keyHash: sha('pk_test'),
-      status: 'active',
+  it('bootstraps on cold miss and serves compiled bundle', async () => {
+    const keyArtifact = keyEntry('key-1', sha('pk_test'), {
       defaultRoutingConfigId: 'cfg-1',
       policies: {
         rules: [
@@ -121,44 +115,26 @@ describe('configResolver (version-based)', () => {
           },
         ],
       },
-    };
+    });
     const rcfg = {
-      routingConfigId: 'cfg-1',
-      config: { provider: 'openai', apiKey: 'sk' },
+      'cfg-1': { config: { provider: 'openai', apiKey: 'sk' } },
     };
-    const price = {
-      schemaVersion: 1,
-      workspaceId: 'ws-1',
-      artifactVersion: 1,
-      prices: [
-        {
-          provider: 'openai',
-          model: 'gpt-4o',
-          inputCostPerMillion: 1,
-          outputCostPerMillion: 2,
-        },
-      ],
-    };
-    const artifacts = {
-      'key:key-1': keyArtifact,
-      'rcfg:cfg-1': rcfg,
-      price,
-    };
-    const manifest = manifestFor('ws-1', 1, artifacts);
+    const prices = [
+      {
+        provider: 'openai',
+        model: 'gpt-4o',
+        inputCostPerMillion: 1,
+        outputCostPerMillion: 2,
+      },
+    ];
+    const bundle = bundleFor('ws-1', {
+      keys: { 'key-1': keyArtifact },
+      routingConfigs: rcfg,
+      prices,
+    });
     mockedClient.bootstrap.mockResolvedValueOnce({
       status: 200,
-      data: {
-        workspaceId: 'ws-1',
-        version: 1,
-        keyId: 'key-1',
-        signedManifest: signedTestManifest(manifest),
-        artifacts: {
-          key: keyArtifact,
-          keys: { 'key-1': keyArtifact },
-          routingConfig: rcfg,
-          prices: price,
-        },
-      },
+      data: bootstrapData('ws-1', 1, bundle, 'key-1'),
     });
     const app = makeApp();
     const res = await app.request('/v1/test', {
@@ -167,16 +143,13 @@ describe('configResolver (version-based)', () => {
     });
     expect(res.status).toBe(200);
     const body = (await res.json()) as any;
-    expect(body.resolved).toEqual({
-      provider: 'openai',
-      apiKey: 'sk',
-    });
+    expect(body.resolved).toEqual({ provider: 'openai', apiKey: 'sk' });
     expect(body.policy.rules[0].ruleId).toBe('r1');
     expect(body.policy.prices[0].model).toBe('gpt-4o');
   });
 
   it('uses workspace policy rules for config-id-only requests', async () => {
-    const rcfg = { routingConfigId: 'cfg-3', config: { provider: 'openai' } };
+    const rcfg = { 'cfg-3': { config: { provider: 'openai' } } };
     const gs = {
       gatewaySettings: {
         gateway_lockout: true,
@@ -197,21 +170,13 @@ describe('configResolver (version-based)', () => {
         ],
       },
     };
-    const manifest = manifestFor('ws-3', 1, {
-      'rcfg:cfg-3': rcfg,
-      gs,
+    const bundle = bundleFor('ws-3', {
+      routingConfigs: rcfg,
+      gatewaySettings: gs,
     });
     mockedClient.bootstrap.mockResolvedValueOnce({
       status: 200,
-      data: {
-        workspaceId: 'ws-3',
-        version: 1,
-        signedManifest: signedTestManifest(manifest),
-        artifacts: {
-          routingConfig: rcfg,
-          gatewaySettings: gs,
-        },
-      },
+      data: bootstrapData('ws-3', 1, bundle),
     });
     const app = makeApp();
     const res = await app.request('/v1/test', {
@@ -230,30 +195,17 @@ describe('configResolver (version-based)', () => {
   });
 
   it('rejects revoked key after deployment refresh', async () => {
-    const activeKey = {
-      keyId: 'key-2',
-      keyHash: sha('pk_revoke'),
-      status: 'active',
+    const activeKey = keyEntry('key-2', sha('pk_revoke'), {
       defaultRoutingConfigId: 'cfg-2',
-    };
-    const rcfg = { routingConfigId: 'cfg-2', config: { provider: 'openai' } };
-    const manifest1 = manifestFor('ws-2', 1, {
-      'key:key-2': activeKey,
-      'rcfg:cfg-2': rcfg,
+    });
+    const rcfg = { 'cfg-2': { config: { provider: 'openai' } } };
+    const b1 = bundleFor('ws-2', {
+      keys: { 'key-2': activeKey },
+      routingConfigs: rcfg,
     });
     mockedClient.bootstrap.mockResolvedValueOnce({
       status: 200,
-      data: {
-        workspaceId: 'ws-2',
-        version: 1,
-        keyId: 'key-2',
-        signedManifest: signedTestManifest(manifest1),
-        artifacts: {
-          key: activeKey,
-          keys: { 'key-2': activeKey },
-          routingConfig: rcfg,
-        },
-      },
+      data: bootstrapData('ws-2', 1, b1, 'key-2'),
     });
     const app = makeApp(0);
     const first = await app.request('/v1/test', {
@@ -263,24 +215,14 @@ describe('configResolver (version-based)', () => {
     expect(first.status).toBe(200);
 
     const revokedKey = { ...activeKey, status: 'revoked' };
-    const gs = { gatewaySettings: {}, policies: { rules: [] } };
-    const price = { prices: [] };
-    const manifest2 = manifestFor('ws-2', 2, {
-      'key:key-2': revokedKey,
-      'rcfg:cfg-2': rcfg,
-      gs,
-      price,
+    const b2 = bundleFor('ws-2', {
+      keys: { 'key-2': revokedKey },
+      routingConfigs: rcfg,
     });
     mockedClient.fetchDeployments.mockResolvedValueOnce({ 'ws-2': 2 });
-    mockedClient.fetchManifest.mockResolvedValueOnce(
-      signedTestManifest(manifest2)
+    mockedClient.fetchDeployment.mockResolvedValueOnce(
+      signedTestDeployment('ws-2', 2, b2)
     );
-    mockedClient.fetchArtifactsBatch.mockResolvedValueOnce({
-      'key:key-2:2': revokedKey,
-      'rcfg:cfg-2:2': rcfg,
-      'gs:ws-2:2': gs,
-      'price:ws-2:2': price,
-    });
     await (app as any).resolver.syncer.pollDue(ctx);
     expect(mockedClient.reportSync).toHaveBeenCalled();
 
@@ -301,40 +243,18 @@ describe('configResolver (version-based)', () => {
     expect(res.status).toBe(503);
   });
 
-  it('serves a second key from synced artifacts without another bootstrap', async () => {
-    const key1 = {
-      keyId: 'key-1',
-      keyHash: sha('pk_one'),
-      status: 'active',
-      defaultRoutingConfigId: 'cfg-1',
-    };
-    const key2 = {
-      keyId: 'key-2',
-      keyHash: sha('pk_two'),
-      status: 'active',
-      defaultRoutingConfigId: 'cfg-1',
-    };
-    const rcfg = {
-      routingConfigId: 'cfg-1',
-      config: { provider: 'openai', apiKey: 'sk' },
-    };
-    const manifest = manifestFor('ws-keys', 1, {
-      'key:key-1': key1,
-      'key:key-2': key2,
-      'rcfg:cfg-1': rcfg,
+  it('serves a second key from the same bundle without another bootstrap', async () => {
+    const key1 = keyEntry('key-1', sha('pk_one'));
+    const key2 = keyEntry('key-2', sha('pk_two'));
+    const b = bundleFor('ws-keys', {
+      keys: { 'key-1': key1, 'key-2': key2 },
+      routingConfigs: {
+        'cfg-1': { config: { provider: 'openai', apiKey: 'sk' } },
+      },
     });
     mockedClient.bootstrap.mockResolvedValueOnce({
       status: 200,
-      data: {
-        workspaceId: 'ws-keys',
-        version: 1,
-        keyId: 'key-1',
-        signedManifest: signedTestManifest(manifest),
-        artifacts: {
-          keys: { 'key-1': key1, 'key-2': key2 },
-          routingConfig: rcfg,
-        },
-      },
+      data: bootstrapData('ws-keys', 1, b, 'key-1'),
     });
     const app = makeApp();
     const first = await app.request('/v1/test', {
@@ -350,12 +270,10 @@ describe('configResolver (version-based)', () => {
     expect(second.status).toBe(200);
     expect(mockedClient.bootstrap).toHaveBeenCalledTimes(1);
   });
+
   async function seedSharedCache(workspaceId: string, version: number) {
     const shared = createMemorySharedConfigCache();
-    const keyArtifact = {
-      keyId: 'key-1',
-      keyHash: sha('pk_shared'),
-      status: 'active',
+    const keyArtifact = keyEntry('key-1', sha('pk_shared'), {
       defaultRoutingConfigId: 'cfg-1',
       policies: {
         rules: [
@@ -369,16 +287,12 @@ describe('configResolver (version-based)', () => {
           },
         ],
       },
-    };
-    const rcfg = {
-      routingConfigId: 'cfg-1',
-      config: { provider: 'openai', apiKey: 'sk-shared' },
-    };
-    const gs = { gatewaySettings: {}, policies: { rules: [] } };
-    const price = {
-      schemaVersion: 1,
-      workspaceId,
-      artifactVersion: version,
+    });
+    const bundle = bundleFor(workspaceId, {
+      keys: { 'key-1': keyArtifact },
+      routingConfigs: {
+        'cfg-1': { config: { provider: 'openai', apiKey: 'sk-shared' } },
+      },
       prices: [
         {
           provider: 'openai',
@@ -387,22 +301,10 @@ describe('configResolver (version-based)', () => {
           outputCostPerMillion: 2,
         },
       ],
-    };
-    const manifest = manifestFor(workspaceId, version, {
-      'key:key-1': keyArtifact,
-      'rcfg:cfg-1': rcfg,
-      gs,
-      price,
     });
-    const store = createArtifactStore(shared);
-    await store.set(
-      manifestKey(workspaceId, version),
-      signedTestManifest(manifest)
-    );
-    await store.set(artifactKey('key', 'key-1', version), keyArtifact);
-    await store.set(artifactKey('rcfg', 'cfg-1', version), rcfg);
-    await store.set(artifactKey('gs', workspaceId, version), gs);
-    await store.set(artifactKey('price', workspaceId, version), price);
+    const deployment = signedTestDeployment(workspaceId, version, bundle);
+    const store = createDeploymentStore(shared);
+    await store.set(deploymentKey(workspaceId, version), deployment);
     await shared.setKeyDirectory(keyArtifact.keyHash, {
       workspaceId,
       keyId: keyArtifact.keyId,
@@ -414,7 +316,7 @@ describe('configResolver (version-based)', () => {
     return shared;
   }
 
-  it('resolves a cold pod from shared Redis cache without bootstrap', async () => {
+  it('resolves a cold pod from shared cache without bootstrap', async () => {
     const shared = await seedSharedCache('ws-shared', 1);
     const app = makeApp(60000, shared);
     const res = await app.request('/v1/test', {
@@ -444,7 +346,7 @@ describe('configResolver (version-based)', () => {
     expect(mockedClient.bootstrap).not.toHaveBeenCalled();
   });
 
-  it('falls back to bootstrap when shared Redis cache is unavailable', async () => {
+  it('falls back to bootstrap when shared cache is unavailable', async () => {
     const failing: any = {};
     for (const method of [
       'getJson',
@@ -459,42 +361,28 @@ describe('configResolver (version-based)', () => {
       'setKeyDirectory',
       'getKeyDirectory',
       'deleteKeyDirectory',
+      'listKeyDirectoryHashes',
       'setConfigDirectory',
       'getConfigDirectory',
       'deleteConfigDirectory',
+      'listConfigDirectoryIds',
+      'deleteWorkspace',
       'acquireLeader',
       'publishInvalidation',
       'close',
     ]) {
       failing[method] = jest.fn().mockRejectedValue(new Error('redis down'));
     }
-    const keyArtifact = {
-      keyId: 'key-down',
-      keyHash: sha('pk_down'),
-      status: 'active',
+    const keyArtifact = keyEntry('key-down', sha('pk_down'), {
       defaultRoutingConfigId: 'cfg-down',
-    };
-    const rcfg = {
-      routingConfigId: 'cfg-down',
-      config: { provider: 'openai' },
-    };
-    const manifest = manifestFor('ws-down', 1, {
-      'key:key-down': keyArtifact,
-      'rcfg:cfg-down': rcfg,
+    });
+    const bundle = bundleFor('ws-down', {
+      keys: { 'key-down': keyArtifact },
+      routingConfigs: { 'cfg-down': { config: { provider: 'openai' } } },
     });
     mockedClient.bootstrap.mockResolvedValueOnce({
       status: 200,
-      data: {
-        workspaceId: 'ws-down',
-        version: 1,
-        keyId: 'key-down',
-        signedManifest: signedTestManifest(manifest),
-        artifacts: {
-          key: keyArtifact,
-          keys: { 'key-down': keyArtifact },
-          routingConfig: rcfg,
-        },
-      },
+      data: bootstrapData('ws-down', 1, bundle, 'key-down'),
     });
     const app = makeApp(60000, failing);
     const res = await app.request('/v1/test', {

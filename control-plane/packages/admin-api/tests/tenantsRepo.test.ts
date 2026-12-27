@@ -1,6 +1,6 @@
 import { Pool } from 'pg';
 import {
-  createArtifactStore,
+  createDeploymentStore,
   createMemoryKeyValue,
 } from '@gateway/control-schema';
 import { createOrganizationRepo } from '../src/repositories/organizations';
@@ -35,7 +35,7 @@ describe('tenant repositories', () => {
     if (!DB_URL) return;
     const orgs = createOrganizationRepo(pool);
     const workspaces = createWorkspaceRepo(pool);
-    const store = createArtifactStore(createMemoryKeyValue());
+    const store = createDeploymentStore(createMemoryKeyValue());
 
     await pool.query('TRUNCATE organizations RESTART IDENTITY CASCADE');
     const created = await orgs.create({
@@ -82,13 +82,12 @@ describe('tenant repositories', () => {
     });
     const deployed = await deployWorkspace({ pool, store }, ws.id);
     expect(deployed.ok).toBe(true);
-    expect(await store.getManifest(ws.id, 1)).not.toBeNull();
+    expect(await store.getDeployment(ws.id, 1)).not.toBeNull();
     expect(await store.getDeploymentVersion(ws.id)).toBe(1);
 
     expect(await workspaces.remove(ws.id, store)).toBe(true);
-    expect(await store.getManifest(ws.id, 1)).toBeNull();
+    expect(await store.getDeployment(ws.id, 1)).toBeNull();
     expect(await store.getDeploymentVersion(ws.id)).toBeNull();
-    expect(await store.getArtifact('rcfg', cfg.id, 1)).toBeNull();
     expect(await workspaces.get(ws.id)).toBeNull();
 
     expect(await orgs.remove(org.id, store)).toBe(true);

@@ -1,4 +1,4 @@
-import { ArtifactStore } from '@gateway/control-schema';
+import { DeploymentStore } from '@gateway/control-schema';
 import { deleteOrganizationWithCleanup } from './cleanup';
 
 export interface OrganizationRecord {
@@ -130,7 +130,7 @@ export function createOrganizationRepo(pool: {
       };
     },
 
-    async remove(id: string, store?: ArtifactStore): Promise<boolean> {
+    async remove(id: string, store?: DeploymentStore): Promise<boolean> {
       return deleteOrganizationWithCleanup(pool, store, id);
     },
   };

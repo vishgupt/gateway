@@ -1,15 +1,8 @@
-import type { SignedManifest } from './protocol';
+import type { SignedDeployment } from './protocol';
 
 export interface SyncContext {
   baseUrl: string;
   token?: string;
-}
-
-export interface ArtifactRef {
-  type: 'rcfg' | 'key' | 'gs' | 'price';
-  id: string;
-  version: number;
-  sha256?: string;
 }
 
 export interface SyncReportPayload {
@@ -27,15 +20,8 @@ export interface SyncReportPayload {
 export interface BootstrapResponseData {
   workspaceId: string;
   version: number;
-  signedManifest: SignedManifest;
   keyId?: string;
-  artifacts: {
-    key?: any;
-    keys?: Record<string, any>;
-    routingConfig?: any;
-    gatewaySettings?: any;
-    prices?: any;
-  };
+  deployment: SignedDeployment;
 }
 
 export interface ConfigSyncClient {
@@ -47,16 +33,11 @@ export interface ConfigSyncClient {
     ctx: SyncContext,
     workspaceIds: string[]
   ): Promise<Record<string, number>>;
-  fetchManifest(
+  fetchDeployment(
     ctx: SyncContext,
     workspaceId: string,
     version: number
-  ): Promise<SignedManifest | null>;
-  fetchArtifactsBatch(
-    ctx: SyncContext,
-    workspaceId: string,
-    refs: ArtifactRef[]
-  ): Promise<Record<string, any> | null>;
+  ): Promise<SignedDeployment | null>;
   reportSync(ctx: SyncContext, payload: SyncReportPayload): Promise<void>;
 }
 
@@ -92,23 +73,10 @@ export const httpConfigSyncClient: ConfigSyncClient = {
     const body: any = await res.json();
     return body.data ?? {};
   },
-  async fetchManifest(ctx, workspaceId, version) {
+  async fetchDeployment(ctx, workspaceId, version) {
     const res = await fetch(
-      `${ctx.baseUrl.replace(/\/$/, '')}/internal/manifests/${workspaceId}/${version}`,
+      `${ctx.baseUrl.replace(/\/$/, '')}/internal/deployments/${workspaceId}/${version}`,
       { headers: headers(ctx) }
-    );
-    if (!res.ok) return null;
-    const body: any = await res.json();
-    return body.data ?? null;
-  },
-  async fetchArtifactsBatch(ctx, workspaceId, refs) {
-    const res = await fetch(
-      `${ctx.baseUrl.replace(/\/$/, '')}/internal/artifacts/batch`,
-      {
-        method: 'POST',
-        headers: headers(ctx),
-        body: JSON.stringify({ workspaceId, refs }),
-      }
     );
     if (!res.ok) return null;
     const body: any = await res.json();

@@ -1,7 +1,7 @@
 import { Pool } from 'pg';
 import { Hono } from 'hono';
 import {
-  createArtifactStore,
+  createDeploymentStore,
   createMemoryKeyValue,
 } from '@gateway/control-schema';
 import { createConfigResolver } from '../../src/middlewares/configResolver';
@@ -48,9 +48,9 @@ describe('config sync over HTTP', () => {
     if (pool) await pool.end();
   });
 
-  it('polls releases and serves updated compiled config through the real config service', async () => {
+  it('polls deployments and serves updated compiled config through the real config service', async () => {
     if (!DB_URL) return;
-    const store = createArtifactStore(createMemoryKeyValue());
+    const store = createDeploymentStore(createMemoryKeyValue());
     const providers = createProviderRepo(pool);
     const routingConfigs = createRoutingConfigRepo(pool);
     const apiKeys = createApiKeyRepo(pool);

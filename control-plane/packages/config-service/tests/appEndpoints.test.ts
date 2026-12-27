@@ -1,9 +1,12 @@
 import { createConfigServiceApp } from '../src/app';
 import {
-  createArtifactStore,
+  createDeploymentStore,
   createMemoryKeyValue,
 } from '@gateway/control-schema';
-import { signedTestManifest } from '../../../../tests/helpers/signing';
+import {
+  signedTestDeployment,
+  testBundle,
+} from '../../../../tests/helpers/signing';
 
 describe('config service endpoints', () => {
   const token = 'secret';
@@ -13,7 +16,7 @@ describe('config service endpoints', () => {
   };
 
   it('enforces token auth', async () => {
-    const store = createArtifactStore(createMemoryKeyValue());
+    const store = createDeploymentStore(createMemoryKeyValue());
     const app = createConfigServiceApp({
       pool: { query: async () => ({ rows: [] }) },
       store,
@@ -27,8 +30,8 @@ describe('config service endpoints', () => {
     expect(res.status).toBe(401);
   });
 
-  it('returns releases map', async () => {
-    const store = createArtifactStore(createMemoryKeyValue());
+  it('returns deployment versions map', async () => {
+    const store = createDeploymentStore(createMemoryKeyValue());
     const pool = {
       query: async () => ({ rows: [{ id: 'ws-1', version: '4' }] }),
     };
@@ -42,59 +45,32 @@ describe('config service endpoints', () => {
     expect(((await res.json()) as any).data).toEqual({ 'ws-1': 4 });
   });
 
-  it('serves manifests and artifacts batch, 404 when missing', async () => {
-    const store = createArtifactStore(createMemoryKeyValue());
-    await store.putManifest(
-      'ws-1',
-      2,
-      signedTestManifest({
-        protocolVersion: 1,
-        workspaceId: 'ws-1',
-        version: 2,
-        routingConfigs: {},
-        keys: {},
-        gatewaySettings: { version: 2, sha256: 'x' },
-        prices: { version: 2, sha256: 'x' },
-      })
-    );
-    await store.putArtifact('rcfg', 'cfg-1', 2, {
-      routingConfigId: 'cfg-1',
-      config: {},
+  it('serves a signed deployment bundle, 404 when missing', async () => {
+    const store = createDeploymentStore(createMemoryKeyValue());
+    const bundle = testBundle({
+      workspaceId: 'ws-1',
+      routingConfigs: { 'cfg-1': { config: {} } },
     });
+    const deployment = signedTestDeployment('ws-1', 2, bundle);
+    await store.putDeployment('ws-1', 2, deployment);
     const app = createConfigServiceApp({
       pool: { query: async () => ({ rows: [] }) },
       store,
       token,
     });
 
-    const manifest = await app.request('/internal/manifests/ws-1/2', {
-      headers,
-    });
-    expect(manifest.status).toBe(200);
-    expect(((await manifest.json()) as any).data.manifest.version).toBe(2);
+    const res = await app.request('/internal/deployments/ws-1/2', { headers });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as any).data).toEqual(deployment);
 
-    const missing = await app.request('/internal/manifests/ws-1/9', {
+    const missing = await app.request('/internal/deployments/ws-1/9', {
       headers,
     });
     expect(missing.status).toBe(404);
-
-    const batch = await app.request('/internal/artifacts/batch', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        workspaceId: 'ws-1',
-        refs: [{ type: 'rcfg', id: 'cfg-1', version: 2 }],
-      }),
-    });
-    expect(batch.status).toBe(200);
-    expect(((await batch.json()) as any).data['rcfg:cfg-1:2']).toEqual({
-      routingConfigId: 'cfg-1',
-      config: {},
-    });
   });
 
   it('records data-plane sync reports', async () => {
-    const store = createArtifactStore(createMemoryKeyValue());
+    const store = createDeploymentStore(createMemoryKeyValue());
     const queries: Array<{ sql: string; params?: any[] }> = [];
     const pool = {
       query: async (sql: string, params?: any[]) => {
@@ -111,7 +87,7 @@ describe('config service endpoints', () => {
       headers,
       body: JSON.stringify({
         instanceId: '11111111-1111-1111-1111-111111111111',
-        protocolVersion: 1,
+        protocolVersion: 2,
         reports: [
           {
             workspaceId: '22222222-2222-2222-2222-222222222222',

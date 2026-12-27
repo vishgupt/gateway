@@ -6,10 +6,10 @@ import {
   verify,
   type KeyObject,
 } from 'crypto';
-import type { WorkspaceManifest } from './artifacts';
+import type { DeploymentBundle, WorkspaceManifest } from './artifacts';
 
-export const MANIFEST_PROTOCOL_VERSION = 1;
-export const MANIFEST_SIGNING_DOMAIN = 'manifest-v1\n';
+export const MANIFEST_PROTOCOL_VERSION = 2;
+export const MANIFEST_SIGNING_DOMAIN = 'manifest-v2\n';
 
 export interface ManifestSignature {
   alg: 'ed25519';
@@ -20,6 +20,10 @@ export interface ManifestSignature {
 export interface SignedManifest {
   manifest: WorkspaceManifest;
   signature: ManifestSignature;
+}
+
+export interface SignedDeployment extends SignedManifest {
+  bundle: DeploymentBundle;
 }
 
 export function canonicalJson(value: unknown): string {
@@ -44,6 +48,19 @@ export function sha256Hex(value: string | Buffer): string {
 
 export function manifestSha256(manifest: WorkspaceManifest): string {
   return sha256Hex(canonicalJson(manifest));
+}
+
+export function bundleSha256(bundle: DeploymentBundle): string {
+  return sha256Hex(canonicalJson(bundle));
+}
+
+export function verifyDeploymentBundle(
+  deployment: Pick<SignedDeployment, 'manifest' | 'bundle'>
+): boolean {
+  return (
+    deployment.bundle.workspaceId === deployment.manifest.workspaceId &&
+    bundleSha256(deployment.bundle) === deployment.manifest.bundleSha256
+  );
 }
 
 function loadPrivateKeyObject(raw: string): KeyObject {

@@ -240,6 +240,10 @@ export function createSharedConfigCache(redisUrl: string): SharedConfigCache {
   const client = new Redis(redisUrl, {
     maxRetriesPerRequest: 1,
     enableOfflineQueue: false,
+    connectTimeout: 500,
+    commandTimeout: 250,
+    retryStrategy: (times: number) =>
+      Math.min(1000 * 2 ** Math.min(times, 5), 30000),
   });
   client.on('error', () => {});
   return new SharedConfigCache(client);

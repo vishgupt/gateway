@@ -1,16 +1,13 @@
 import {
-  ArtifactStore,
-  SignedManifest,
+  DeploymentBundle,
+  DeploymentStore,
+  SignedDeployment,
   WorkspaceManifest,
   WorkspaceSnapshot,
-  canonicalJson,
-  compileGatewaySettingsFromSnapshot,
-  compileKeyFromSnapshot,
-  compilePriceFromSnapshot,
-  compileRoutingConfigFromSnapshot,
+  bundleSha256,
+  compileDeploymentBundleFromSnapshot,
   loadManifestSigningKey,
   manifestSha256,
-  sha256Hex,
   signManifest,
 } from '@gateway/control-schema';
 
@@ -19,7 +16,7 @@ export interface DeploymentDeps {
     query: (...args: any[]) => Promise<any>;
     connect: () => Promise<any>;
   };
-  store?: ArtifactStore;
+  store?: DeploymentStore;
 }
 
 export interface DeploymentSummary {
@@ -475,9 +472,6 @@ export async function deployWorkspace(
   workspaceId: string,
   input: { expectedDraftRevision?: number; note?: string } = {}
 ): Promise<DeployResult> {
-  if (!deps.store) {
-    return { ok: false, status: 503, error: 'artifact_store_unavailable' };
-  }
   let signing;
   try {
     signing = loadManifestSigningKey();
@@ -495,69 +489,35 @@ export async function deployWorkspace(
   const { deploymentId, version, snapshot } = phase1;
 
   try {
-    const storeArtifact = async (
-      type: 'rcfg' | 'key' | 'gs' | 'price',
-      id: string,
-      artifact: any
-    ) => {
-      const descriptor = {
-        version,
-        sha256: sha256Hex(canonicalJson(artifact)),
-      };
-      await deps.store!.putArtifact(type, id, version, artifact);
-      return descriptor;
-    };
-
+    const bundle: DeploymentBundle =
+      await compileDeploymentBundleFromSnapshot(snapshot);
     const manifest: WorkspaceManifest = {
-      protocolVersion: 1,
+      protocolVersion: 2,
       workspaceId,
       version,
-      routingConfigs: {},
-      keys: {},
-      gatewaySettings: { version, sha256: '' },
-      prices: { version, sha256: '' },
+      bundleSha256: bundleSha256(bundle),
     };
-    for (const cfg of snapshot.routing_configs) {
-      const artifact = await compileRoutingConfigFromSnapshot(
-        snapshot,
-        cfg.id,
-        version
-      );
-      if (!artifact) throw new Error(`routing_config_not_found:${cfg.id}`);
-      manifest.routingConfigs[cfg.id] = await storeArtifact(
-        'rcfg',
-        cfg.id,
-        artifact
-      );
-    }
-    for (const key of snapshot.api_keys) {
-      const artifact = compileKeyFromSnapshot(snapshot, key.id, version);
-      if (!artifact) throw new Error(`api_key_not_found:${key.id}`);
-      manifest.keys[key.id] = await storeArtifact('key', key.id, artifact);
-    }
-    manifest.gatewaySettings = await storeArtifact(
-      'gs',
-      workspaceId,
-      compileGatewaySettingsFromSnapshot(snapshot, version)
-    );
-    manifest.prices = await storeArtifact(
-      'price',
-      workspaceId,
-      compilePriceFromSnapshot(snapshot, version)
-    );
     const signature = signManifest(manifest, signing);
-    const signedManifest: SignedManifest = { manifest, signature };
+    const signedDeployment: SignedDeployment = { manifest, bundle, signature };
     const hash = manifestSha256(manifest);
-    await deps.store.putManifest(workspaceId, version, signedManifest);
+    if (deps.store) {
+      try {
+        await deps.store.putDeployment(workspaceId, version, signedDeployment);
+      } catch (err) {
+        console.error('deployment cache write error', err);
+      }
+    }
     await deps.pool.query(
       `UPDATE workspace_deployments
-       SET manifest = $2::jsonb,
-           manifest_sha256 = $3,
-           manifest_signature = $4,
-           manifest_key_id = $5
+       SET bundle = $2::jsonb,
+           manifest = $3::jsonb,
+           manifest_sha256 = $4,
+           manifest_signature = $5,
+           manifest_key_id = $6
        WHERE id = $1 AND status = 'pending'`,
       [
         deploymentId,
+        JSON.stringify(bundle),
         JSON.stringify(manifest),
         hash,
         signature.value,
@@ -573,10 +533,12 @@ export async function deployWorkspace(
     if (!activation.ok) {
       return activation;
     }
-    try {
-      await deps.store.setDeploymentVersion(workspaceId, version);
-    } catch (err) {
-      console.error('post-commit deployment pointer error', err);
+    if (deps.store) {
+      try {
+        await deps.store.setDeploymentVersion(workspaceId, version);
+      } catch (err) {
+        console.error('post-commit deployment pointer error', err);
+      }
     }
     return { ok: true, deployment: toSummary(activation.row) };
   } catch (err: any) {
@@ -584,7 +546,7 @@ export async function deployWorkspace(
     await deps.pool.query(
       `UPDATE workspace_deployments
        SET status = 'failed', error = $2
-       WHERE id = $1`,
+       WHERE id = $1 AND status = 'pending'`,
       [deploymentId, message]
     );
     await deps.pool

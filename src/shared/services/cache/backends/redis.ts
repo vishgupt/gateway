@@ -237,10 +237,17 @@ export function createRedisBackend(
   // Create ioredis client with URL and any additional options
   // ioredis supports Redis URL format: redis://[username:password@]host[:port][/db]
   const client = new Redis(redisUrl, {
+    maxRetriesPerRequest: 1,
+    connectTimeout: 1000,
+    commandTimeout: 1000,
+    lazyConnect: true,
+    retryStrategy: (times: number) =>
+      Math.min(1000 * 2 ** Math.min(times, 5), 30000),
     ...options,
     // Remove dbName from options as it's not an ioredis option
     dbName: undefined,
   });
+  client.on('error', () => {});
 
   return new RedisCacheBackend(client as RedisClient, dbName);
 }

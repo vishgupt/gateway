@@ -3,7 +3,7 @@ import {
   organizationCreateSchema,
   organizationUpdateSchema,
   gatewaySettingsSchema,
-  ArtifactStore,
+  DeploymentStore,
 } from '@gateway/control-schema';
 import type { OrganizationRepo } from '../repositories/organizations';
 import type { WorkspaceRepo } from '../repositories/workspaces';
@@ -11,7 +11,7 @@ import type { AdminEnv } from '../auth';
 
 export function organizationRoutes(
   repo: OrganizationRepo,
-  store?: ArtifactStore,
+  store?: DeploymentStore,
   workspaces?: WorkspaceRepo
 ): Hono<AdminEnv> {
   const app = new Hono<AdminEnv>();
