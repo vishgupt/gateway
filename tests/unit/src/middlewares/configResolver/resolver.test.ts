@@ -308,9 +308,8 @@ describe('configResolver (bundle protocol)', () => {
     await shared.setKeyDirectory(keyArtifact.keyHash, {
       workspaceId,
       keyId: keyArtifact.keyId,
-      version,
     });
-    await shared.setConfigDirectory('cfg-1', { workspaceId, version });
+    await shared.setConfigDirectory('cfg-1', { workspaceId });
     await shared.setVersion(workspaceId, version);
     await shared.addWorkspaces([workspaceId]);
     return shared;
@@ -391,5 +390,46 @@ describe('configResolver (bundle protocol)', () => {
     });
     expect(res.status).toBe(200);
     expect(mockedClient.bootstrap).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats a key missing from the current cached version as inactive even with a stale keydir', async () => {
+    const shared = createMemorySharedConfigCache();
+    const oldKey = keyEntry('key-1', sha('pk_removed'), {
+      defaultRoutingConfigId: 'cfg-1',
+    });
+    const v1Bundle = bundleFor('ws-removed-key', {
+      keys: { 'key-1': oldKey },
+      routingConfigs: { 'cfg-1': { config: { provider: 'openai' } } },
+    });
+    const v2Bundle = bundleFor('ws-removed-key', {
+      keys: {},
+      routingConfigs: { 'cfg-1': { config: { provider: 'openai' } } },
+    });
+    const store = createDeploymentStore(shared);
+    await store.set(
+      deploymentKey('ws-removed-key', 1),
+      signedTestDeployment('ws-removed-key', 1, v1Bundle)
+    );
+    await store.set(
+      deploymentKey('ws-removed-key', 2),
+      signedTestDeployment('ws-removed-key', 2, v2Bundle)
+    );
+    // Simulate a stale directory entry left behind after key removal.
+    await shared.setKeyDirectory(oldKey.keyHash, {
+      workspaceId: 'ws-removed-key',
+      keyId: 'key-1',
+    });
+    await shared.setConfigDirectory('cfg-1', { workspaceId: 'ws-removed-key' });
+    await shared.setVersion('ws-removed-key', 2);
+    await shared.addWorkspaces(['ws-removed-key']);
+
+    const app = makeApp(60000, shared);
+    const res = await app.request('/v1/test', {
+      method: 'POST',
+      headers: { 'x-portkey-api-key': 'pk_removed' },
+    });
+    expect(res.status).toBe(401);
+    expect(((await res.json()) as any).error).toBe('invalid_api_key');
+    expect(mockedClient.bootstrap).not.toHaveBeenCalled();
   });
 });

@@ -285,7 +285,6 @@ describe('WorkspaceSyncer', () => {
     expect(shared.keyDirs.get('h1')).toEqual({
       workspaceId: 'ws-shared',
       keyId: 'k1',
-      version: 2,
     });
 
     await follower.pollDue(ctx);
@@ -341,12 +340,11 @@ describe('WorkspaceSyncer', () => {
     expect(directory).toEqual({
       workspaceId: 'ws-cold',
       keyId: 'k1',
-      version: 1,
     });
     expect(
       await cold.hydrateWorkspaceFromCache(
         directory!.workspaceId,
-        directory!.version,
+        undefined,
         ctx
       )
     ).toBe(true);
@@ -358,5 +356,59 @@ describe('WorkspaceSyncer', () => {
     expect(coldClient.fetchDeployments).not.toHaveBeenCalled();
     expect(coldClient.fetchDeployment).not.toHaveBeenCalled();
     expect(coldClient.bootstrap).not.toHaveBeenCalled();
+  });
+
+  it('does not allow shared workspace version to move backward', async () => {
+    const shared = createMemorySharedConfigCache();
+    expect(await shared.setVersion('ws-version', 3)).toBe(true);
+    expect(await shared.setVersion('ws-version', 2)).toBe(false);
+    expect(shared.versions.get('ws-version')).toBe(3);
+    expect(await shared.setVersion('ws-version', 3)).toBe(true);
+    expect(await shared.setVersion('ws-version', 4)).toBe(true);
+    expect(shared.versions.get('ws-version')).toBe(4);
+  });
+
+  it('rejects stale leader tokens and stale version directory writes', async () => {
+    const shared = createMemorySharedConfigCache();
+    const staleToken = await shared.acquireLeader('leader-a', 1000);
+    expect(staleToken).toBeTruthy();
+    shared.leader = null;
+    const currentToken = await shared.acquireLeader('leader-b', 1000);
+    expect(currentToken).toBeTruthy();
+    expect(
+      await shared.applyWorkspaceDirectories({
+        workspaceId: 'ws-fence',
+        version: 3,
+        leaderToken: currentToken!,
+        keyEntries: [['h-new', 'k1']],
+        configIds: ['cfg-new'],
+      })
+    ).toBe(true);
+    expect(shared.versions.get('ws-fence')).toBe(3);
+    expect(shared.keyDirs.get('h-new')).toEqual({
+      workspaceId: 'ws-fence',
+      keyId: 'k1',
+    });
+    expect(
+      await shared.applyWorkspaceDirectories({
+        workspaceId: 'ws-fence',
+        version: 4,
+        leaderToken: staleToken!,
+        keyEntries: [['h-stale', 'k-stale']],
+        configIds: [],
+      })
+    ).toBe(false);
+    expect(
+      await shared.applyWorkspaceDirectories({
+        workspaceId: 'ws-fence',
+        version: 2,
+        leaderToken: currentToken!,
+        keyEntries: [],
+        configIds: [],
+      })
+    ).toBe(false);
+    expect(shared.versions.get('ws-fence')).toBe(3);
+    expect(shared.keyDirs.has('h-new')).toBe(true);
+    expect(shared.keyDirs.has('h-stale')).toBe(false);
   });
 });

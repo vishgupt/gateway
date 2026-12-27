@@ -24,6 +24,7 @@ export function createMemorySharedConfigCache(): SharedConfigCacheLike & {
     versions,
     workspaces,
     leader: null as string | null,
+    leaderCounter: 0,
     async getJson<T>(key: string): Promise<T | null> {
       return store.has(key)
         ? (JSON.parse(JSON.stringify(store.get(key))) as T)
@@ -45,7 +46,10 @@ export function createMemorySharedConfigCache(): SharedConfigCacheLike & {
       return Array.from(workspaces);
     },
     async setVersion(workspaceId: string, version: number) {
+      const current = versions.get(workspaceId);
+      if (current !== undefined && version < current) return false;
       versions.set(workspaceId, version);
+      return true;
     },
     async getVersion(workspaceId: string) {
       return versions.has(workspaceId) ? versions.get(workspaceId)! : null;
@@ -91,12 +95,50 @@ export function createMemorySharedConfigCache(): SharedConfigCacheLike & {
       versions.delete(workspaceId);
       workspaces.delete(workspaceId);
     },
-    async acquireLeader(instanceId: string) {
-      if (!cache.leader || cache.leader === instanceId) {
-        cache.leader = instanceId;
-        return true;
+    async acquireLeader(instanceId: string, _ttlMs?: number) {
+      if (!cache.leader || String(cache.leader).startsWith(`${instanceId}:`)) {
+        cache.leaderCounter += 1;
+        cache.leader = `${instanceId}:${cache.leaderCounter}`;
+        return cache.leader;
       }
-      return false;
+      return null;
+    },
+    async applyWorkspaceDirectories(input: {
+      workspaceId: string;
+      version: number;
+      leaderToken?: string;
+      keyEntries: Array<[string, string]>;
+      configIds: string[];
+    }) {
+      if (input.leaderToken && cache.leader !== input.leaderToken) {
+        return false;
+      }
+      const current = versions.get(input.workspaceId);
+      if (current !== undefined && input.version < current) return false;
+      versions.set(input.workspaceId, input.version);
+      const nextKeys = new Map(
+        input.keyEntries.map(([hash, keyId]) => [
+          hash,
+          { workspaceId: input.workspaceId, keyId },
+        ])
+      );
+      for (const [hash, entry] of Array.from(keyDirs.entries())) {
+        if (entry.workspaceId === input.workspaceId && !nextKeys.has(hash)) {
+          keyDirs.delete(hash);
+        }
+      }
+      for (const [hash, entry] of nextKeys) keyDirs.set(hash, entry);
+      const nextCfgs = new Set(input.configIds);
+      for (const [id, entry] of Array.from(cfgDirs.entries())) {
+        if (entry.workspaceId === input.workspaceId && !nextCfgs.has(id)) {
+          cfgDirs.delete(id);
+        }
+      }
+      for (const id of nextCfgs) {
+        cfgDirs.set(id, { workspaceId: input.workspaceId });
+      }
+      workspaces.add(input.workspaceId);
+      return true;
     },
     async publishInvalidation() {},
     async close() {},

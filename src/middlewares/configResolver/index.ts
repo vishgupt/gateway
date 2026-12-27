@@ -102,7 +102,7 @@ export function createConfigResolver(options: ResolverOptions = {}) {
         if (directory) {
           const hydrated = await syncer.hydrateWorkspaceFromCache(
             directory.workspaceId,
-            directory.version,
+            undefined,
             ctx
           );
           if (hydrated) {

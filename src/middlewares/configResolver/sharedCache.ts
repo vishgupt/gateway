@@ -1,4 +1,5 @@
 import Redis from 'ioredis';
+import { randomUUID } from 'crypto';
 
 const PREFIX = 'config:sync:';
 
@@ -16,12 +17,18 @@ const keys = {
 export interface KeyDirectoryEntry {
   workspaceId: string;
   keyId: string;
-  version: number;
 }
 
 export interface ConfigDirectoryEntry {
   workspaceId: string;
+}
+
+export interface WorkspaceDirectoryUpdate {
+  workspaceId: string;
   version: number;
+  leaderToken?: string;
+  keyEntries: Array<[string, string]>;
+  configIds: string[];
 }
 
 export interface SharedConfigCacheLike {
@@ -31,7 +38,7 @@ export interface SharedConfigCacheLike {
   addWorkspaces(workspaceIds: string[]): Promise<void>;
   removeWorkspace(workspaceId: string): Promise<void>;
   listWorkspaces(): Promise<string[]>;
-  setVersion(workspaceId: string, version: number): Promise<void>;
+  setVersion(workspaceId: string, version: number): Promise<boolean>;
   getVersion(workspaceId: string): Promise<number | null>;
   deleteVersion(workspaceId: string): Promise<void>;
   setKeyDirectory(hash: string, entry: KeyDirectoryEntry): Promise<void>;
@@ -48,18 +55,101 @@ export interface SharedConfigCacheLike {
   deleteConfigDirectory(routingConfigId: string): Promise<void>;
   listConfigDirectoryIds(workspaceId: string): Promise<string[]>;
   deleteWorkspace(workspaceId: string): Promise<void>;
-  acquireLeader(instanceId: string, ttlMs: number): Promise<boolean>;
+  acquireLeader(instanceId: string, ttlMs: number): Promise<string | null>;
+  applyWorkspaceDirectories(input: WorkspaceDirectoryUpdate): Promise<boolean>;
   publishInvalidation(workspaceId: string, version: number): Promise<void>;
   close(): Promise<void>;
 }
 
-const LEADER_LUA = `
+const VERSION_LUA = `
 local current = redis.call('GET', KEYS[1])
-if not current or current == ARGV[1] then
-  redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
+if not current or tonumber(ARGV[1]) >= tonumber(current) then
+  redis.call('SET', KEYS[1], ARGV[1])
   return 1
 end
 return 0
+`;
+
+const LEADER_LUA = `
+local current = redis.call('GET', KEYS[1])
+local instanceId = ARGV[1]
+local token = ARGV[2]
+local ttl = tonumber(ARGV[3])
+if not current or string.sub(current, 1, #instanceId + 1) == instanceId .. ':' then
+  redis.call('SET', KEYS[1], token, 'PX', ttl)
+  return token
+end
+return nil
+`;
+
+const APPLY_DIRECTORY_LUA = `
+local prefix = ARGV[1]
+local workspaceId = ARGV[2]
+local version = tonumber(ARGV[3])
+local leaderToken = ARGV[4]
+local keyEntries = cjson.decode(ARGV[5])
+local configIds = cjson.decode(ARGV[6])
+
+if leaderToken ~= '' then
+  local leader = redis.call('GET', prefix .. 'leader')
+  if leader ~= leaderToken then
+    return 0
+  end
+end
+
+local versionKey = prefix .. 'version:' .. workspaceId
+local current = redis.call('GET', versionKey)
+if current and version < tonumber(current) then
+  return 0
+end
+redis.call('SET', versionKey, tostring(version))
+
+local keySetKey = prefix .. 'dir:keys:' .. workspaceId
+local oldKeys = redis.call('SMEMBERS', keySetKey)
+local newKeys = {}
+for i, entry in ipairs(keyEntries) do
+  local hash = entry[1]
+  local keyId = entry[2]
+  newKeys[hash] = true
+  redis.call(
+    'SET',
+    prefix .. 'keydir:' .. hash,
+    cjson.encode({ workspaceId = workspaceId, keyId = keyId })
+  )
+end
+for _, hash in ipairs(oldKeys) do
+  if not newKeys[hash] then
+    redis.call('DEL', prefix .. 'keydir:' .. hash)
+  end
+end
+redis.call('DEL', keySetKey)
+for hash, _ in pairs(newKeys) do
+  redis.call('SADD', keySetKey, hash)
+end
+
+local cfgSetKey = prefix .. 'dir:cfgs:' .. workspaceId
+local oldCfgs = redis.call('SMEMBERS', cfgSetKey)
+local newCfgs = {}
+for _, id in ipairs(configIds) do
+  newCfgs[id] = true
+  redis.call(
+    'SET',
+    prefix .. 'cfgdir:' .. id,
+    cjson.encode({ workspaceId = workspaceId })
+  )
+end
+for _, id in ipairs(oldCfgs) do
+  if not newCfgs[id] then
+    redis.call('DEL', prefix .. 'cfgdir:' .. id)
+  end
+end
+redis.call('DEL', cfgSetKey)
+for id, _ in pairs(newCfgs) do
+  redis.call('SADD', cfgSetKey, id)
+end
+
+redis.call('SADD', prefix .. 'workspaces', workspaceId)
+return 1
 `;
 
 export class SharedConfigCache implements SharedConfigCacheLike {
@@ -100,8 +190,14 @@ export class SharedConfigCache implements SharedConfigCacheLike {
     return (await this.client.smembers(keys.workspaces)) ?? [];
   }
 
-  async setVersion(workspaceId: string, version: number): Promise<void> {
-    await this.client.set(keys.version(workspaceId), String(version));
+  async setVersion(workspaceId: string, version: number): Promise<boolean> {
+    const result: any = await this.client.eval(
+      VERSION_LUA,
+      1,
+      keys.version(workspaceId),
+      version
+    );
+    return Number(result) === 1;
   }
 
   async getVersion(workspaceId: string): Promise<number | null> {
@@ -211,13 +307,34 @@ export class SharedConfigCache implements SharedConfigCacheLike {
     await tx.exec();
   }
 
-  async acquireLeader(instanceId: string, ttlMs: number): Promise<boolean> {
+  async acquireLeader(
+    instanceId: string,
+    ttlMs: number
+  ): Promise<string | null> {
+    const token = `${instanceId}:${randomUUID()}`;
     const result: any = await this.client.eval(
       LEADER_LUA,
       1,
       keys.leader,
       instanceId,
+      token,
       Math.max(1000, Math.floor(ttlMs))
+    );
+    return typeof result === 'string' && result.length ? result : null;
+  }
+
+  async applyWorkspaceDirectories(
+    input: WorkspaceDirectoryUpdate
+  ): Promise<boolean> {
+    const result: any = await this.client.eval(
+      APPLY_DIRECTORY_LUA,
+      0,
+      PREFIX,
+      input.workspaceId,
+      input.version,
+      input.leaderToken ?? '',
+      JSON.stringify(input.keyEntries),
+      JSON.stringify(input.configIds)
     );
     return Number(result) === 1;
   }
@@ -239,7 +356,6 @@ export class SharedConfigCache implements SharedConfigCacheLike {
 export function createSharedConfigCache(redisUrl: string): SharedConfigCache {
   const client = new Redis(redisUrl, {
     maxRetriesPerRequest: 1,
-    enableOfflineQueue: false,
     connectTimeout: 500,
     commandTimeout: 250,
     retryStrategy: (times: number) =>

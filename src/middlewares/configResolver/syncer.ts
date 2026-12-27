@@ -117,22 +117,11 @@ export class WorkspaceSyncer {
     }
   }
 
-  private async indexBundleKeys(
-    workspaceId: string,
-    bundle: DeploymentBundle,
-    version: number
-  ) {
+  private async indexBundleKeys(workspaceId: string, bundle: DeploymentBundle) {
     const nextKeyIds = new Set(Object.keys(bundle.keys ?? {}));
     for (const [hash, info] of Array.from(this.keyMap.entries())) {
       if (info.workspaceId === workspaceId && !nextKeyIds.has(info.keyId)) {
         this.keyMap.delete(hash);
-        if (this.sharedCache) {
-          try {
-            await this.sharedCache.deleteKeyDirectory(hash);
-          } catch {
-            // best effort
-          }
-        }
       }
     }
     for (const [keyId, key] of Object.entries(bundle.keys ?? {})) {
@@ -144,27 +133,9 @@ export class WorkspaceSyncer {
           hash !== key.keyHash
         ) {
           this.keyMap.delete(hash);
-          if (this.sharedCache) {
-            try {
-              await this.sharedCache.deleteKeyDirectory(hash);
-            } catch {
-              // best effort
-            }
-          }
         }
       }
       this.keyMap.set(key.keyHash, { workspaceId, keyId });
-      if (this.sharedCache) {
-        try {
-          await this.sharedCache.setKeyDirectory(key.keyHash, {
-            workspaceId,
-            keyId,
-            version,
-          });
-        } catch {
-          // best effort
-        }
-      }
     }
   }
 
@@ -172,39 +143,22 @@ export class WorkspaceSyncer {
     workspaceId: string,
     bundle: DeploymentBundle,
     version: number,
-    publish: boolean
+    shared?: { write: boolean; token?: string | null; publish?: boolean }
   ) {
-    if (!this.sharedCache) return;
+    if (!this.sharedCache || !shared?.write) return;
+    const keyEntries: Array<[string, string]> = [];
+    for (const [keyId, key] of Object.entries(bundle.keys ?? {})) {
+      if (key?.keyHash) keyEntries.push([key.keyHash, keyId]);
+    }
     try {
-      const currentHashes = new Set(
-        Array.from(this.keyMap.entries())
-          .filter(([, info]) => info.workspaceId === workspaceId)
-          .map(([hash]) => hash)
-      );
-      const storedHashes =
-        await this.sharedCache.listKeyDirectoryHashes(workspaceId);
-      for (const hash of storedHashes) {
-        if (!currentHashes.has(hash)) {
-          await this.sharedCache.deleteKeyDirectory(hash);
-        }
-      }
-      const nextConfigIds = new Set(Object.keys(bundle.routingConfigs ?? {}));
-      const storedConfigIds =
-        await this.sharedCache.listConfigDirectoryIds(workspaceId);
-      for (const id of storedConfigIds) {
-        if (!nextConfigIds.has(id)) {
-          await this.sharedCache.deleteConfigDirectory(id);
-        }
-      }
-      for (const id of nextConfigIds) {
-        await this.sharedCache.setConfigDirectory(id, {
-          workspaceId,
-          version,
-        });
-      }
-      await this.sharedCache.setVersion(workspaceId, version);
-      await this.sharedCache.addWorkspaces([workspaceId]);
-      if (publish) {
+      const applied = await this.sharedCache.applyWorkspaceDirectories({
+        workspaceId,
+        version,
+        ...(shared.token ? { leaderToken: shared.token } : {}),
+        keyEntries,
+        configIds: Object.keys(bundle.routingConfigs ?? {}),
+      });
+      if (applied && shared.publish) {
         await this.sharedCache.publishInvalidation(workspaceId, version);
       }
     } catch {
@@ -217,7 +171,11 @@ export class WorkspaceSyncer {
     deployment: SignedDeployment,
     version: number,
     ctx?: SyncContext,
-    publish = true
+    shared: {
+      write: boolean;
+      token?: string | null;
+      publish?: boolean;
+    } = { write: true, publish: true }
   ): Promise<string> {
     const manifestSha256 = this.verifyDeployment(
       deployment,
@@ -225,12 +183,12 @@ export class WorkspaceSyncer {
       version
     );
     await this.opts.store.set(deploymentKey(workspaceId, version), deployment);
-    await this.indexBundleKeys(workspaceId, deployment.bundle, version);
+    await this.indexBundleKeys(workspaceId, deployment.bundle);
     await this.syncSharedDirectories(
       workspaceId,
       deployment.bundle,
       version,
-      publish
+      shared
     );
     this.snapshots.set(workspaceId, {
       version,
@@ -253,7 +211,7 @@ export class WorkspaceSyncer {
   async resolveSharedDirectory(input: {
     keyHash?: string;
     routingConfigId?: string;
-  }): Promise<{ workspaceId: string; keyId?: string; version: number } | null> {
+  }): Promise<{ workspaceId: string; keyId?: string } | null> {
     if (!this.sharedCache) return null;
     try {
       if (input.keyHash) {
@@ -265,10 +223,7 @@ export class WorkspaceSyncer {
           input.routingConfigId
         );
         if (entry) {
-          return {
-            workspaceId: entry.workspaceId,
-            version: entry.version,
-          };
+          return { workspaceId: entry.workspaceId };
         }
       }
     } catch {
@@ -293,13 +248,10 @@ export class WorkspaceSyncer {
         deploymentKey(workspaceId, target)
       );
       if (!deployment) return false;
-      await this.applyVerifiedDeployment(
-        workspaceId,
-        deployment,
-        target,
-        ctx,
-        false
-      );
+      await this.applyVerifiedDeployment(workspaceId, deployment, target, ctx, {
+        write: false,
+        publish: false,
+      });
       return true;
     } catch {
       return false;
@@ -318,24 +270,13 @@ export class WorkspaceSyncer {
       deployment,
       data.version,
       ctx,
-      true
+      { write: true, publish: true }
     );
     if (keyHash && data.keyId) {
       this.rememberKey(keyHash, {
         workspaceId: data.workspaceId,
         keyId: data.keyId,
       });
-      if (this.sharedCache) {
-        try {
-          await this.sharedCache.setKeyDirectory(keyHash, {
-            workspaceId: data.workspaceId,
-            keyId: data.keyId,
-            version: data.version,
-          });
-        } catch {
-          // best effort
-        }
-      }
     }
     if (!manifestSha256) throw new Error('manifest_hash_missing');
   }
@@ -343,7 +284,12 @@ export class WorkspaceSyncer {
   async applyDeployment(
     workspaceId: string,
     version: number,
-    ctx: SyncContext
+    ctx: SyncContext,
+    shared?: {
+      write: boolean;
+      token?: string | null;
+      publish?: boolean;
+    }
   ): Promise<boolean> {
     try {
       const deployment = await this.opts.client.fetchDeployment(
@@ -357,7 +303,7 @@ export class WorkspaceSyncer {
         deployment,
         version,
         ctx,
-        true
+        shared ?? { write: true, publish: true }
       );
       return true;
     } catch (err: any) {
@@ -426,15 +372,24 @@ export class WorkspaceSyncer {
 
   async pollDue(ctx: SyncContext): Promise<void> {
     let leader = true;
+    let leaderToken: string | null = null;
+    let canWriteShared = false;
     if (this.sharedCache) {
       try {
-        leader = await this.sharedCache.acquireLeader(
+        const token = await this.sharedCache.acquireLeader(
           this.instanceId,
           Math.max(this.opts.pollIntervalMs * 3, 15000)
         );
+        if (!token) {
+          await this.refreshLocalFromSharedCache(ctx);
+          return;
+        }
+        leaderToken = token;
+        canWriteShared = true;
       } catch {
-        // Redis is unavailable; fall back to local pulling so config stays fresh
+        // Redis is unavailable; pull locally but do not mutate shared state
         leader = true;
+        canWriteShared = false;
       }
     }
     if (!leader) {
@@ -460,6 +415,11 @@ export class WorkspaceSyncer {
     });
     if (!due.length) return;
 
+    const sharedOptions = {
+      write: canWriteShared,
+      token: leaderToken,
+      publish: canWriteShared,
+    };
     try {
       const versions = await this.opts.client.fetchDeployments(ctx, due);
       for (const ws of due) {
@@ -496,14 +456,14 @@ export class WorkspaceSyncer {
             }
           }
           try {
-            await this.applyDeployment(ws, remote, ctx);
+            await this.applyDeployment(ws, remote, ctx, sharedOptions);
           } catch {
             // NACK already reported; keep shared/local state untouched
           }
           continue;
         }
         try {
-          await this.applyDeployment(ws, remote, ctx);
+          await this.applyDeployment(ws, remote, ctx, sharedOptions);
         } catch {
           // NACK already reported; keep last-known-good snapshot
         }
