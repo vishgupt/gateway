@@ -3,7 +3,6 @@
 import { serve } from '@hono/node-server';
 
 import app from './index';
-import { streamSSE } from 'hono/streaming';
 import { Context } from 'hono';
 import { createNodeWebSocket } from '@hono/node-ws';
 import { realTimeHandlerNode } from './handlers/realtimeHandlerNode';
@@ -12,7 +11,6 @@ import conf from '../conf.json';
 import { getDefaultAuditEmitter } from './middlewares/audit';
 import {
   adminAuthLoginHandler,
-  adminAuthMiddleware,
   adminAuthSessionStatusHandler,
 } from './middlewares/adminAuth';
 
@@ -43,7 +41,7 @@ if (
 
     const scriptDir = dirname(fileURLToPath(import.meta.url));
 
-    // Serve the index.html content directly for both routes
+    // Serve the index.html content directly for the public route
     const indexPath = join(scriptDir, 'public/index.html');
     const indexContent = readFileSync(indexPath, 'utf-8');
 
@@ -59,7 +57,6 @@ if (
     // Set up routes
     app.post('/public/auth', adminAuthLoginHandler);
     app.get('/public/auth/session', adminAuthSessionStatusHandler);
-    app.get('/public/logs', serveIndex);
     app.get('/public/', serveIndex);
 
     // Redirect `/public` to `/public/`
@@ -70,87 +67,6 @@ if (
 
   // Initialize static file serving
   await setupStaticServing();
-
-  /**
-   * A helper function to enforce a timeout on SSE sends.
-   * @param fn A function that returns a Promise (e.g. stream.writeSSE())
-   * @param timeoutMs The timeout in milliseconds (default: 2000)
-   */
-  async function sendWithTimeout(fn: () => Promise<void>, timeoutMs = 200) {
-    const timeoutPromise = new Promise<void>((_, reject) => {
-      const id = setTimeout(() => {
-        clearTimeout(id);
-        reject(new Error('Write timeout'));
-      }, timeoutMs);
-    });
-
-    return Promise.race([fn(), timeoutPromise]);
-  }
-
-  app.get('/log/stream', adminAuthMiddleware, (c: Context) => {
-    const clientId = Date.now().toString();
-
-    // Set headers to prevent caching
-    c.header('Cache-Control', 'no-cache');
-    c.header('X-Accel-Buffering', 'no');
-
-    return streamSSE(c, async (stream) => {
-      const addLogClient: any = c.get('addLogClient');
-      const removeLogClient: any = c.get('removeLogClient');
-
-      const client = {
-        sendLog: (message: any) =>
-          sendWithTimeout(() => stream.writeSSE(message)),
-      };
-      // Add this client to the set of log clients
-      addLogClient(clientId, client);
-
-      // If the client disconnects (closes the tab, etc.), this signal will be aborted
-      const onAbort = () => {
-        removeLogClient(clientId);
-      };
-      c.req.raw.signal.addEventListener('abort', onAbort);
-
-      try {
-        // Send an initial connection event
-        await sendWithTimeout(() =>
-          stream.writeSSE({ event: 'connected', data: clientId })
-        );
-
-        // Use an interval instead of a while loop
-        const heartbeatInterval = setInterval(async () => {
-          if (c.req.raw.signal.aborted) {
-            clearInterval(heartbeatInterval);
-            return;
-          }
-
-          try {
-            await sendWithTimeout(() =>
-              stream.writeSSE({ event: 'heartbeat', data: 'pulse' })
-            );
-          } catch (error) {
-            // console.error(`Heartbeat failed for client ${clientId}:`, error);
-            clearInterval(heartbeatInterval);
-            removeLogClient(clientId);
-          }
-        }, 10000);
-
-        // Wait for abort signal
-        await new Promise((resolve) => {
-          c.req.raw.signal.addEventListener('abort', () => {
-            clearInterval(heartbeatInterval);
-            resolve(undefined);
-          });
-        });
-      } catch (error) {
-        // console.error(`Error in log stream for client ${clientId}:`, error);
-      } finally {
-        // Remove this client when the connection is closed
-        removeLogClient(clientId);
-        c.req.raw.signal.removeEventListener('abort', onAbort);
-      }
-    });
-  });
 }
 
 const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });

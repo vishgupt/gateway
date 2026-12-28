@@ -28,7 +28,6 @@ import { proxyHandler } from './handlers/proxyHandler';
 import { chatCompletionsHandler } from './handlers/chatCompletionsHandler';
 import { completionsHandler } from './handlers/completionsHandler';
 import { embeddingsHandler } from './handlers/embeddingsHandler';
-import { logHandler } from './middlewares/log';
 import { imageGenerationsHandler } from './handlers/imageGenerationsHandler';
 import { createSpeechHandler } from './handlers/createSpeechHandler';
 import { createTranscriptionHandler } from './handlers/createTranscriptionHandler';
@@ -153,11 +152,6 @@ app.get('/health', async (c) => {
 
 // Use prettyJSON middleware for all routes
 app.use('*', prettyJSON());
-
-// Use logger middleware for all routes
-if (getRuntimeKey() === 'node') {
-  app.use(logHandler());
-}
 
 // Audit all /v1 requests before route handlers, including /v1/models
 app.use('/v1/*', auditMiddleware);

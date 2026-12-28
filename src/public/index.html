@@ -162,20 +162,6 @@
       }
     }
 
-    header .badge {
-      background-color: rgb(239, 68, 68);
-      color: white;
-      padding: 0.25rem 0.25rem;
-      border-radius: 100px;
-      font-size: 0.65rem;
-      font-weight: normal;
-      margin-left: 5px;
-      min-width: 13px;
-      /* display: inline-block; */
-      text-align: center;
-      display: none;
-    }
-
     /* interactive-code.css */
     pre {
       background-color: #f3f4f6;
@@ -354,195 +340,6 @@
         right: 45px;
         top: 0.5rem;
         font-size: 12px;
-    }
-
-    /* logs.css */
-    /* Logs styles */
-    .card.logs-card {
-      margin-top: 1rem;
-      max-width: 800px;
-    }
-
-    .logs-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 1rem;
-    }
-
-    .logs-table-container {
-      background-color: white;
-      border-radius: 8px;
-      box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06);
-      overflow: hidden;
-      width: 100%;
-      max-width: 800px;
-    }
-
-    .logs-table {
-      width: 100%;
-      border-collapse: separate;
-      border-spacing: 0;
-    }
-
-    .logs-table th,
-    .logs-table td {
-      padding: 0.75rem;
-      text-align: left;
-      border-bottom: 1px solid #e5e7eb;
-      cursor: default;
-    }
-
-    .logs-table th {
-      background-color: #f3f4f6;
-      font-weight: 600;
-      color: #374151;
-      text-transform: uppercase;
-      font-size: 12px;
-      letter-spacing: 0.05em;
-    }
-
-    .logs-table tr:hover {
-      background-color: #f3f4f6;
-    }
-
-    /* .logs-table td:last-child {
-      text-align: right;
-    } */
-
-    .loading-row {
-      background-color: #f3f4f6;
-      color: #6b7280;
-      font-style: italic;
-    }
-
-    .loading-row td {
-      padding: 0.25rem 0.75rem;
-    }
-
-    .loading-animation {
-      display: inline-block;
-      width: 12px;
-      height: 12px;
-      border: 2px solid #6b7280;
-      border-radius: 50%;
-      border-top-color: transparent;
-      animation: spin 1s linear infinite;
-      margin-right: 8px;
-      vertical-align: middle;
-    }
-    @keyframes spin {
-      to {
-          transform: rotate(360deg);
-      }
-    }
-
-    .new-row {
-      animation: fadeInSlideDown 0.2s ease-out;
-    }
-    @keyframes fadeInSlideDown {
-      from {
-          opacity: 0;
-          transform: translateY(-20px);
-      }
-      to {
-          opacity: 1;
-          transform: translateY(0);
-      }
-    }
-
-    .log-time {
-      font-family: monospace;
-      font-size: 0.875rem;
-    }
-
-    .log-method span {
-      padding: 0.3rem;
-      background-color: rgba(0, 0, 0, 0.1);
-      border-radius: 4px;
-      font-weight: 600;
-    }
-
-    .log-status span.success {
-      padding: 0.3rem;
-      background-color: green;
-      border-radius: 4px;
-      color: white;
-      font-weight: 700;
-    }
-
-    .log-status span.error {
-      padding: 0.3rem;
-      background-color: red;
-      border-radius: 4px;
-      color: white;
-      font-weight: 700;
-    }
-
-
-
-    .btn-view-details {
-      padding: 0.25rem 0.5rem;
-      background-color: #3b82f6;
-      color: white;
-      border: none;
-      border-radius: 0.25rem;
-      cursor: pointer;
-      transition: background-color 0.3s ease;
-    }
-
-    .btn-view-details:hover {
-      background-color: #2563eb;
-    }
-
-    /* Responsive adjustments */
-    @media (max-width: 768px) {
-      .logs-header {
-          flex-direction: column;
-          align-items: stretch;
-      }
-
-      .logs-search {
-          width: 100%;
-          margin-bottom: 1rem;
-      }
-    }
-
-    /* modal.css */
-    /* Modal styles */
-    .modal {
-      display: none;
-      position: fixed;
-      z-index: 1000;
-      left: 0;
-      top: 0;
-      width: 100%;
-      height: 100%;
-      background-color: rgba(0, 0, 0, 0.5);
-    }
-
-    .modal-content {
-      background-color: white;
-      margin: 0 0 0 auto;
-      padding: 2rem;
-      border-radius: 0rem;
-      width: 80%;
-      max-width: 500px;
-      box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
-      height: 100vh;
-      overflow-y: auto;
-    }
-
-    .close {
-      color: #aaa;
-      float: right;
-      font-size: 28px;
-      font-weight: bold;
-      cursor: pointer;
-    }
-
-    .close:hover {
-      color: #000;
     }
 
     /* style.css */
@@ -950,7 +747,6 @@
       </div>
       <nav class="tabs-container">
         <button class="tab-button active" data-tab="main" id="main-tab-button">Gateway</button>
-        <button class="tab-button" data-tab="logs" id="logs-tab-button">Logs<span class="badge">1</span></button>
       </nav>
       <a class="github-button" href="https://github.com/portkey-ai/gateway"
               data-color-scheme="no-preference: light; light: light; dark: dark;" data-icon="octicon-star" data-size="large"
@@ -1122,48 +918,6 @@
         </div>
       </div>
     </div>
-
-    <div id="logs-tab" class="main-tab-content">
-      <div class="card logs-card">
-        <h2>Real-time Logs</h2>
-        <div class="logs-header">
-          <!-- <input type="text" class="logs-search" placeholder="Search logs..."> -->
-          <!-- <button class="btn btn-clear-logs">Clear Logs</button> -->
-        </div>
-        <div class="logs-table-container">
-          <table class="logs-table">
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>Method</th>
-                <th>Endpoint</th>
-                <th>Status</th>
-                <th>Duration</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody id="logsTableBody">
-              <!-- First row should be a spinner with text saying "Listening for logs..."-->
-              <tr class="loading-row">
-                <td colspan="6">
-                    <div class="loading-animation"></div>
-                    Listening for logs...
-                </td>
-            </tr>
-              <!-- Log entries will be dynamically added here -->
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-
-    <div class="modal" id="logDetailsModal">
-      <div class="modal-content">
-          <span class="close">&times;</span>
-          <h2>Log Details</h2>
-          <div id="logDetailsContent"></div>
-      </div>
-  </div>
 
     <div class="dialog-overlay" id="providerDialog" style="display: none;">
       <div class="dialog">
@@ -1674,14 +1428,12 @@
       let provider = '';
       let apiKey = '';
       let providerDetails = {};
-      let logCounter = 0;
 
       // DOM Elements
       const providerValue = document.getElementById('providerValue');
       const apiKeyValue = document.getElementById('apiKeyValue');
       const copyBtn = document.getElementById('copyBtn');
       const testRequestBtn = document.getElementById('testRequestBtn');
-      const logsContent = document.getElementById('logsContent');
       const providerDialog = document.getElementById('providerDialog');
       const apiKeyDialog = document.getElementById('apiKeyDialog');
       const providerSelect = document.getElementById('providerSelect');
@@ -1696,7 +1448,6 @@
       const adminAuthError = document.getElementById('adminAuthError');
 
       let isAdminAuthenticated = false;
-      let hasStartedLogSource = false;
 
       function setAdminAuthError(message = '') {
         adminAuthError.textContent = message;
@@ -1763,10 +1514,6 @@
         if (isAuthenticated) {
           isAdminAuthenticated = true;
           unlockUi();
-          if (!hasStartedLogSource) {
-            setupLogSource();
-            hasStartedLogSource = true;
-          }
         } else {
           isAdminAuthenticated = false;
           lockUi();
@@ -1797,12 +1544,12 @@
             "max_tokens": 40
           });
 
-          const requestOptions = {method: "POST", headers: myHeaders, body: raw};
+          const requestInit = {method: "POST", headers: myHeaders, body: raw};
 
           // Add loading class to testRequestBtn
           testRequestBtn.classList.add('loading');
 
-          fetch("/v1/chat/completions", requestOptions)
+          fetch("/v1/chat/completions", requestInit)
             .then((response) => {
               if (!response.ok) {
                 return response.json().then(error => {
@@ -1965,10 +1712,6 @@
 
           isAdminAuthenticated = true;
           unlockUi();
-          if (!hasStartedLogSource) {
-            setupLogSource();
-            hasStartedLogSource = true;
-          }
       });
 
       document.querySelectorAll('.tabs').forEach(tabsContainer => {
@@ -2050,7 +1793,6 @@
           if (e.key === 'Escape') {
               providerDialog.style.display = 'none';
               apiKeyDialog.style.display = 'none';
-              logDetailsModal.style.display = 'none';
           }
       });
 
@@ -2059,9 +1801,6 @@
       const tabContents = document.querySelectorAll('.main-tab-content');
 
       function mainTabFocus(tabName) {
-        if(tabName === 'logs') {
-          resetLogCounter();
-        }
         tabButtons.forEach(btn => btn.classList.remove('active'));
         tabContents.forEach(content => content.classList.remove('active'));
 
@@ -2072,19 +1811,14 @@
       tabButtons.forEach(button => {
           button.addEventListener('click', (e) => {
             e.preventDefault();
-            let tabName = button.getAttribute('data-tab');
-            const href = tabName === 'logs' ? '/public/logs' : '/public/';
-            history.pushState(null, '', href);
+            const tabName = button.getAttribute('data-tab');
+            history.pushState(null, '', '/public/');
             mainTabFocus(tabName);
           });
       });
 
       function managePage() {
-        if(window.location.pathname === '/public/logs') {
-          mainTabFocus('logs');
-        } else {
-          mainTabFocus('main');
-        }
+        mainTabFocus('main');
       }
 
       window.addEventListener('popstate', () => {
@@ -2093,161 +1827,6 @@
 
       managePage()
       ensureAdminAuth();
-
-      // Logs functionality
-      const logsTableBody = document.getElementById('logsTableBody');
-      const logDetailsModal = document.getElementById('logDetailsModal');
-      const logDetailsContent = document.getElementById('logDetailsContent');
-      const closeModal = document.querySelector('.close');
-      const clearLogsBtn = document.querySelector('.btn-clear-logs');
-
-      // SSE for the logs
-      let logSource;
-
-      function setupLogSource() {
-        if (!isAdminAuthenticated) {
-          return;
-        }
-
-        logSource = new EventSource('/log/stream');
-
-        logSource.addEventListener('connected', (event) => {
-          console.log('Connected to log stream', event.data);
-        });
-
-        logSource.addEventListener('log', (event) => {
-          const entry = JSON.parse(event.data);
-          console.log('Received log entry', entry);
-          addLogEntry(entry.time, entry.method, entry.endpoint, entry.status, entry.duration, entry.requestOptions);
-        });
-
-        // Handle heartbeat to keep connection alive
-        logSource.addEventListener('heartbeat', (event) => {
-          console.log('Received heartbeat');
-        });
-
-        logSource.onerror = (error) => {
-          console.error('SSE error (logs):', error);
-          reconnectLogSource();
-        };
-      }
-
-      function cleanupLogSource() {
-        if (logSource) {
-          console.log('Closing log stream connection');
-          logSource.close();
-          logSource = null;
-        }
-      }
-
-      async function reconnectLogSource() {
-        if (logSource) {
-            logSource.close();
-        }
-        const stillAuthenticated = await checkAdminSession();
-        if (!stillAuthenticated) {
-          isAdminAuthenticated = false;
-          lockUi();
-          return;
-        }
-
-        console.log('Attempting to reconnect to log stream...');
-        setTimeout(() => {
-            setupLogSource();
-        }, 5000); // Wait 5 seconds before attempting to reconnect
-      }
-
-      function addLogEntry(time, method, endpoint, status, duration, requestOptions) {
-          const tr = document.createElement('tr');
-          tr.classList.add('new-row');
-          tr.innerHTML = `
-              <td class="log-time">${time}</td>
-              <td class="log-method"><span class="log-method-value">${method}</span></td>
-              <td class="log-endpoint">${endpoint}</td>
-              <td class="log-status"><span class="${status>=200 && status<300 ? 'success' : 'error'}">${status}</span></td>
-              <td class="log-duration">${duration}ms</td>
-              <td><button class="btn-view-details">View Details</button></td>
-          `;
-
-          const viewDetailsBtn = tr.querySelector('.btn-view-details');
-          viewDetailsBtn.addEventListener('click', () => showLogDetails(time, method, endpoint, status, duration, requestOptions));
-
-          if (logsTableBody.children.length > 1) {
-              logsTableBody.insertBefore(tr, logsTableBody.children[1]);
-          } else {
-              logsTableBody.appendChild(tr);
-          }
-
-          // Ensure the log table does not exceed 100 rows
-          while (logsTableBody.children.length > 100) {
-              logsTableBody.removeChild(logsTableBody.lastChild);
-          }
-
-          // Add a message to the last line of the table
-          if (logsTableBody.children.length === 100) {
-              let messageRow = logsTableBody.querySelector('.log-message-row');
-              if (!messageRow) {
-                  messageRow = document.createElement('tr');
-                  messageRow.classList.add('log-message-row');
-                  const messageCell = document.createElement('td');
-                  messageCell.colSpan = 6; // Assuming there are 6 columns in the table
-                  messageCell.textContent = 'Only the latest 100 logs are being shown.';
-                  messageRow.appendChild(messageCell);
-                  logsTableBody.appendChild(messageRow);
-              }
-          }
-
-          incrementLogCounter();
-
-          setTimeout(() => {
-            tr.className = '';
-          }, 500);
-      }
-
-      function showLogDetails(time, method, endpoint, status, duration, requestOptions) {
-          logDetailsContent.innerHTML = `
-              <h3>Request Details</h3>
-              <p><strong>Time:</strong> ${time}</p>
-              <p><strong>Method:</strong> ${method}</p>
-              <p><strong>Endpoint:</strong> ${endpoint}</p>
-              <p><strong>Status:</strong> ${status}</p>
-              <p><strong>Duration:</strong> ${duration}ms</p>
-              <p><strong>Request:</strong> <pre>${JSON.stringify(requestOptions[0].requestParams, null, 2)}</pre></p>
-              <p><strong>Response:</strong> <pre>${JSON.stringify(requestOptions[0].response, null, 2)}</pre></p>
-          `;
-          logDetailsModal.style.display = 'block';
-      }
-
-      function incrementLogCounter() {
-        if(window.location.pathname != '/public/logs') {
-          logCounter++;
-          const badge = document.querySelector('header .badge');
-          badge.textContent = logCounter;
-          badge.style.display = 'inline-block';
-        }
-      }
-
-      function resetLogCounter() {
-        logCounter = 0;
-        const badge = document.querySelector('header .badge');
-        badge.textContent = logCounter;
-        badge.style.display = 'none';
-      }
-
-      closeModal.addEventListener('click', () => {
-          logDetailsModal.style.display = 'none';
-      });
-
-      window.addEventListener('click', (event) => {
-          if (event.target === logDetailsModal) {
-              logDetailsModal.style.display = 'none';
-          }
-      });
-
-      // Update event listeners for page unload
-      window.addEventListener('beforeunload', cleanupLogSource);
-      window.addEventListener('unload', cleanupLogSource);
-
 
       window.onload = function() {
         // Run the confetti function only once by storing the state in localStorage

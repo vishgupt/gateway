@@ -308,6 +308,35 @@ describe('CacheService', () => {
       );
     });
 
+    it('should use provider URL for cache lookups consistent with cache metadata', async () => {
+      const mockCacheFunction = jest
+        .fn()
+        .mockResolvedValue([null, 'MISS', null]);
+      (mockContext.get as jest.Mock).mockImplementation((key: string) => {
+        if (key === 'getFromCache') return mockCacheFunction;
+        if (key === 'cacheIdentifier') return 'cache-identifier';
+        return undefined;
+      });
+
+      const context = {
+        ...mockRequestContext,
+        requestURL: 'https://provider/v1/chat/completions',
+        providerOption: {},
+      } as unknown as RequestContext;
+
+      await cacheService.getCachedResponse(context, {});
+
+      expect(mockCacheFunction).toHaveBeenCalledWith(
+        {},
+        expect.any(Object),
+        context.transformedRequestBody,
+        'https://provider/v1/chat/completions',
+        'cache-identifier',
+        'simple',
+        3600
+      );
+    });
+
     it('should handle undefined cache status and key', async () => {
       const mockCacheFunction = jest
         .fn()

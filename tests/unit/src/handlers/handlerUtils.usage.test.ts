@@ -29,15 +29,6 @@ interface Attempt {
   mappedHeaders?: Record<string, string>;
 }
 
-function makeLogObject() {
-  const logObject: any = {};
-  logObject.updateRequestContext = jest.fn(() => logObject);
-  logObject.addResponse = jest.fn(() => logObject);
-  logObject.addExecutionTime = jest.fn(() => logObject);
-  logObject.log = jest.fn();
-  return logObject;
-}
-
 function makeRequestContext(c: any, retryConfig: any) {
   return {
     honoContext: c,
@@ -150,8 +141,7 @@ async function runScenario(opts: { attempts: Attempt[]; retryConfig?: any }) {
       0,
       'span-1',
       providerContext,
-      hooksService,
-      makeLogObject()
+      hooksService
     );
     return result.mappedResponse;
   });

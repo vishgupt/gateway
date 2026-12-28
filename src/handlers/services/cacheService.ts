@@ -90,12 +90,16 @@ export class CacheService {
       return this.noCacheObject;
     }
 
+    const cacheUrl =
+      (context.providerOption as any)?.rubeusURL ??
+      context.requestURL ??
+      context.endpoint;
     const [cacheResponse, cacheStatus, cacheKey] =
       await this.getFromCacheFunction(
         env(context.honoContext),
         { ...context.requestHeaders, ...headers },
         context.transformedRequestBody,
-        context.endpoint,
+        cacheUrl,
         this.getCacheIdentifier,
         mode,
         maxAge

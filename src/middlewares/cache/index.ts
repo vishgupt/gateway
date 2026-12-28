@@ -80,34 +80,30 @@ export const putInCache = async (
   };
 };
 
+export interface CacheWriteMeta {
+  requestParams: any;
+  transformedBody: any;
+  providerUrl: string;
+  cacheMode: string;
+  cacheMaxAge?: number;
+  responseJson: any;
+}
+
 export const memoryCache = () => {
   return async (c: Context, next: any) => {
     c.set('getFromCache', getFromCache);
-
     await next();
-
-    let requestOptions = c.get('requestOptions');
-
-    if (
-      requestOptions &&
-      Array.isArray(requestOptions) &&
-      requestOptions.length > 0 &&
-      requestOptions[0].requestParams.stream === (false || undefined)
-    ) {
-      requestOptions = requestOptions[0];
-      if (requestOptions.cacheMode === 'simple') {
-        await putInCache(
-          null,
-          null,
-          requestOptions.transformedRequest.body,
-          await requestOptions.response.clone().json(),
-          requestOptions.providerOptions.rubeusURL,
-          '',
-          null,
-          new Date().getTime() +
-            (requestOptions.cacheMaxAge || 24 * 60 * 60 * 1000)
-        );
-      }
-    }
+    const meta = c.get('cacheWriteMeta') as CacheWriteMeta | undefined;
+    if (!meta || meta.cacheMode !== 'simple' || !meta.responseJson) return;
+    await putInCache(
+      null,
+      null,
+      meta.transformedBody,
+      meta.responseJson,
+      meta.providerUrl,
+      '',
+      null,
+      new Date().getTime() + (meta.cacheMaxAge || 24 * 60 * 60 * 1000)
+    );
   };
 };

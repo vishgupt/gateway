@@ -763,48 +763,6 @@ describe('RequestContext', () => {
     });
   });
 
-  describe('requestOptions getter/setter', () => {
-    it('should get request options from context', () => {
-      const mockOptions = [{ option1: 'value1' }];
-      (mockContext.get as jest.Mock).mockReturnValue(mockOptions);
-
-      expect(requestContext.requestOptions).toBe(mockOptions);
-      expect(mockContext.get).toHaveBeenCalledWith('requestOptions');
-    });
-
-    it('should return empty array when no options', () => {
-      (mockContext.get as jest.Mock).mockReturnValue(undefined);
-
-      expect(requestContext.requestOptions).toEqual([]);
-    });
-  });
-
-  describe('appendRequestOptions', () => {
-    it('should append request options to existing options', () => {
-      const existingOptions = [{ option1: 'value1' }];
-      const newOption = { option2: 'value2' };
-      (mockContext.get as jest.Mock).mockReturnValue(existingOptions);
-
-      requestContext.appendRequestOptions(newOption);
-
-      expect(mockContext.set).toHaveBeenCalledWith('requestOptions', [
-        { option1: 'value1' },
-        { option2: 'value2' },
-      ]);
-    });
-
-    it('should append to empty options array', () => {
-      const newOption = { option1: 'value1' };
-      (mockContext.get as jest.Mock).mockReturnValue([]);
-
-      requestContext.appendRequestOptions(newOption);
-
-      expect(mockContext.set).toHaveBeenCalledWith('requestOptions', [
-        { option1: 'value1' },
-      ]);
-    });
-  });
-
   describe('enforcement caps', () => {
     it('caps requestTimeout to workspace enforcement cap', () => {
       (mockContext.get as jest.Mock).mockImplementation((key: string) =>

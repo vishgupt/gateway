@@ -238,17 +238,6 @@ export class RequestContext {
     );
   }
 
-  get requestOptions(): any[] {
-    return this.honoContext.get('requestOptions') ?? [];
-  }
-
-  appendRequestOptions(requestOptions: any) {
-    this.honoContext.set('requestOptions', [
-      ...this.requestOptions,
-      requestOptions,
-    ]);
-  }
-
   updateModelPricingConfig(modelPricingConfig: Record<string, any>) {
     this.providerOption.modelPricingConfig = modelPricingConfig;
   }

@@ -42,7 +42,6 @@ import {
 // Services
 import { CacheResponseObject, CacheService } from './services/cacheService';
 import { HooksService } from './services/hooksService';
-import { LogObjectBuilder, LogsService } from './services/logsService';
 import { PreRequestValidatorService } from './services/preRequestValidatorService';
 import { ProviderContext } from './services/providerContext';
 import { RequestContext } from './services/requestContext';
@@ -336,16 +335,11 @@ export async function tryPost(
   });
   const hooksService = new HooksService(requestContext);
   const providerContext = new ProviderContext(requestContext.provider);
-  const logsService = new LogsService(c);
   const responseService = new ResponseService(requestContext, hooksService);
   const hookSpan: HookSpan = hooksService.hookSpan;
 
   // Set the requestURL in requestContext
   requestContext.requestURL = await providerContext.getFullURL(requestContext);
-
-  // Create the base log object from requestContext
-  const logObject = new LogObjectBuilder(logsService, requestContext);
-  logObject.addHookSpanId(hookSpan.id);
 
   // before_request_hooks handler
   const {
@@ -354,14 +348,14 @@ export async function tryPost(
     transformedBody,
   } = await beforeRequestHookHandler(c, hookSpan.id);
   if (brhResponse) {
-    // transformedRequestBody is required to be set in requestOptions.
+    // transformedRequestBody is required to be set in the request context.
     // So in case the before request hooks fail (with deny as true), we need to set it here.
     // If the hooks do not result in a 446 response, transformedRequestBody is determined on the updated HookSpan context.
     if (!providerContext.hasRequestHandler(requestContext)) {
       requestContext.transformToProviderRequestAndSave();
     }
 
-    const { response, originalResponseJson } = await responseService.create({
+    const { response } = await responseService.create({
       response: brhResponse,
       responseTransformer: undefined,
       isResponseAlreadyMapped: false,
@@ -378,11 +372,6 @@ export async function tryPost(
       retryCount: 0,
       statusCode: response.status,
     });
-    logObject
-      .updateRequestContext(requestContext)
-      .addResponse(response, originalResponseJson)
-      .addCache()
-      .log();
 
     return response;
   }
@@ -414,12 +403,8 @@ export async function tryPost(
       requestContext,
       fetchOptions.headers || {}
     );
-  logObject.addCache(
-    cacheResponseObject.cacheStatus,
-    cacheResponseObject.cacheKey
-  );
   if (cacheResponseObject.cacheResponse) {
-    const { response, originalResponseJson } = await responseService.create({
+    const { response } = await responseService.create({
       response: cacheResponseObject.cacheResponse,
       responseTransformer: requestContext.endpoint,
       cache: {
@@ -439,10 +424,6 @@ export async function tryPost(
       cacheStatus: cacheResponseObject.cacheStatus,
       statusCode: response.status,
     });
-    logObject
-      .updateRequestContext(requestContext, fetchOptions.headers)
-      .addResponse(response, originalResponseJson)
-      .log();
 
     return response;
   }
@@ -459,7 +440,7 @@ export async function tryPost(
     requestContext.updateModelPricingConfig(modelPricingConfig);
   }
   if (preRequestValidatorResponse) {
-    const { response, originalResponseJson } = await responseService.create({
+    const { response } = await responseService.create({
       response: preRequestValidatorResponse,
       responseTransformer: undefined,
       isResponseAlreadyMapped: false,
@@ -478,51 +459,59 @@ export async function tryPost(
       cacheStatus: cacheResponseObject.cacheStatus,
       statusCode: response.status,
     });
-    logObject
-      .updateRequestContext(requestContext, fetchOptions.headers)
-      .addResponse(response, originalResponseJson)
-      .log();
 
     return response;
   }
 
   // Request Handler (Including retries, recursion and hooks)
-  const { mappedResponse, retryCount, createdAt, originalResponseJson } =
-    await recursiveAfterRequestHookHandler(
-      requestContext,
-      fetchOptions,
-      0,
-      hookSpan.id,
-      providerContext,
-      hooksService,
-      logObject
-    );
+  const {
+    mappedResponse,
+    mappedResponseJson,
+    retryCount,
+    createdAt,
+    originalResponseJson,
+  } = await recursiveAfterRequestHookHandler(
+    requestContext,
+    fetchOptions,
+    0,
+    hookSpan.id,
+    providerContext,
+    hooksService
+  );
 
-  const { response, originalResponseJson: mappedOriginalResponseJson } =
-    await responseService.create({
-      response: mappedResponse,
-      responseTransformer: undefined,
-      isResponseAlreadyMapped: true,
-      cache: {
-        isCacheHit: false,
-        cacheStatus: cacheResponseObject.cacheStatus,
-        cacheKey: cacheResponseObject.cacheKey,
-      },
-      retryAttempt: retryCount,
-      fetchOptions,
-      createdAt,
-      originalResponseJson,
-    });
+  const { response } = await responseService.create({
+    response: mappedResponse,
+    responseTransformer: undefined,
+    isResponseAlreadyMapped: true,
+    cache: {
+      isCacheHit: false,
+      cacheStatus: cacheResponseObject.cacheStatus,
+      cacheKey: cacheResponseObject.cacheKey,
+    },
+    retryAttempt: retryCount,
+    fetchOptions,
+    createdAt,
+    originalResponseJson,
+  });
 
   markAuditResponseMeta(c, {
     retryCount: retryCount ?? 0,
     cacheStatus: cacheResponseObject.cacheStatus,
     statusCode: response.status,
   });
-  logObject
-    .updateRequestContext(requestContext, fetchOptions.headers)
-    .addResponse(response, mappedOriginalResponseJson)
-    .log();
+
+  if (!requestContext.isStreaming) {
+    c.set('cacheWriteMeta', {
+      requestParams: requestContext.params,
+      transformedBody: requestContext.transformedRequestBody,
+      providerUrl:
+        (requestContext.providerOption as any).rubeusURL ??
+        requestContext.requestURL,
+      cacheMode: requestContext.cacheConfig.mode,
+      cacheMaxAge: requestContext.cacheConfig.maxAge,
+      responseJson: mappedResponseJson,
+    });
+  }
 
   return response;
 }
@@ -1252,8 +1241,7 @@ export async function recursiveAfterRequestHookHandler(
   retryAttemptsMade: any,
   hookSpanId: string,
   providerContext: ProviderContext,
-  hooksService: HooksService,
-  logObject: LogObjectBuilder
+  hooksService: HooksService
 ): Promise<{
   mappedResponse: Response;
   mappedResponseJson: Record<string, any> | null;
@@ -1335,21 +1323,13 @@ export async function recursiveAfterRequestHookHandler(
   );
 
   if (remainingRetryCount > 0 && !retrySkipped && isRetriableStatusCode) {
-    // Log the request here since we're about to retry
-    logObject
-      .updateRequestContext(requestContext, options.headers)
-      .addResponse(arhResponse, originalResponseJson)
-      .addExecutionTime(createdAt)
-      .log();
-
     return recursiveAfterRequestHookHandler(
       requestContext,
       options,
       (retryCount ?? 0) + 1 + retryAttemptsMade,
       hookSpanId,
       providerContext,
-      hooksService,
-      logObject
+      hooksService
     );
   }
 
