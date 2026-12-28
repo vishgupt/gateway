@@ -16,6 +16,7 @@ import { requestValidator } from './middlewares/requestValidator';
 import { hooks } from './middlewares/hooks';
 import { memoryCache } from './middlewares/cache';
 import { configResolver, defaultSyncer } from './middlewares/configResolver';
+import { auditMiddleware } from './middlewares/audit';
 import {
   policyEnforcer,
   setDefaultPolicyStateStore,
@@ -164,6 +165,7 @@ app.get('/v1/models', modelsHandler);
 // Use hooks middleware for all routes
 app.use('*', hooks);
 
+app.use('/v1/*', auditMiddleware);
 app.use('/v1/*', configResolver);
 app.use('/v1/*', enforcementGuard);
 app.use('/v1/*', policyEnforcer);

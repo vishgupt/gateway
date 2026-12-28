@@ -30,6 +30,10 @@ import { GatewayError } from '../errors/GatewayError';
 import { HookType } from '../middlewares/hooks/types';
 import { extractUsageFromJson } from '../middlewares/policyEnforcer/usage';
 import { recordObservedUsage } from '../middlewares/audit/usageAccounting';
+import {
+  markAuditProviderMeta,
+  markAuditResponseMeta,
+} from '../middlewares/audit/context';
 
 // Services
 import { CacheResponseObject, CacheService } from './services/cacheService';
@@ -314,6 +318,14 @@ export async function tryPost(
     provider: providerOption.provider,
     model: overrideModel ?? bodyModel,
   });
+  markAuditProviderMeta(
+    c,
+    providerOption.provider,
+    overrideModel ?? bodyModel ?? null
+  );
+  markAuditResponseMeta(c, {
+    stream: requestContext.isStreaming,
+  });
   const hooksService = new HooksService(requestContext);
   const providerContext = new ProviderContext(requestContext.provider);
   const logsService = new LogsService(c);
@@ -354,6 +366,10 @@ export async function tryPost(
       createdAt: brhCreatedAt,
     });
 
+    markAuditResponseMeta(c, {
+      retryCount: 0,
+      statusCode: response.status,
+    });
     logObject
       .updateRequestContext(requestContext)
       .addResponse(response, originalResponseJson)
@@ -406,6 +422,11 @@ export async function tryPost(
       executionTime: 0,
     });
 
+    markAuditResponseMeta(c, {
+      retryCount: 0,
+      cacheStatus: cacheResponseObject.cacheStatus,
+      statusCode: response.status,
+    });
     logObject
       .updateRequestContext(requestContext, fetchOptions.headers)
       .addResponse(response, originalResponseJson)
@@ -440,6 +461,11 @@ export async function tryPost(
       createdAt: new Date(),
     });
 
+    markAuditResponseMeta(c, {
+      retryCount: 0,
+      cacheStatus: cacheResponseObject.cacheStatus,
+      statusCode: response.status,
+    });
     logObject
       .updateRequestContext(requestContext, fetchOptions.headers)
       .addResponse(response, originalResponseJson)
@@ -476,6 +502,11 @@ export async function tryPost(
       originalResponseJson,
     });
 
+  markAuditResponseMeta(c, {
+    retryCount: retryCount ?? 0,
+    cacheStatus: cacheResponseObject.cacheStatus,
+    statusCode: response.status,
+  });
   logObject
     .updateRequestContext(requestContext, fetchOptions.headers)
     .addResponse(response, mappedOriginalResponseJson)

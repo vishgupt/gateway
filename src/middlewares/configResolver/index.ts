@@ -10,6 +10,7 @@ import {
 } from './store';
 import { WorkspaceSyncer } from './syncer';
 import { getSharedConfigCache, SharedConfigCacheLike } from './sharedCache';
+import { getAuditContext, markAuditFailure } from '../audit/context';
 
 function getEnv(c: Context, key: string): string | undefined {
   try {
@@ -65,6 +66,7 @@ export function createConfigResolver(options: ResolverOptions = {}) {
     const baseUrl = getEnv(c, 'CONFIG_SERVICE_URL');
     if (!baseUrl) return next();
     if (configHeader) {
+      markAuditFailure(c, 'config_rejected', 'config_header_not_supported');
       return c.json(
         { status: 'failure', error: 'config_header_not_supported' },
         400
@@ -99,8 +101,10 @@ export function createConfigResolver(options: ResolverOptions = {}) {
       }
       if (!workspaceId) {
         if (await syncer.isDirectoryReady()) {
+          markAuditFailure(c, 'auth_rejected', 'invalid_api_key');
           return c.json({ status: 'failure', error: 'invalid_api_key' }, 401);
         }
+        markAuditFailure(c, 'config_rejected', 'config_unavailable');
         return c.json({ status: 'failure', error: 'config_unavailable' }, 503);
       }
 
@@ -113,6 +117,7 @@ export function createConfigResolver(options: ResolverOptions = {}) {
         snapshot = hydrated ? syncer.getSnapshot(workspaceId) : null;
       }
       if (!snapshot) {
+        markAuditFailure(c, 'config_rejected', 'config_unavailable');
         return c.json({ status: 'failure', error: 'config_unavailable' }, 503);
       }
       const bundle = snapshot.bundle;
@@ -121,30 +126,36 @@ export function createConfigResolver(options: ResolverOptions = {}) {
       if (keyInfo?.keyId) {
         const keyEntry = bundle.keys?.[keyInfo.keyId];
         if (keyEntry === undefined) {
+          markAuditFailure(c, 'auth_rejected', 'invalid_api_key');
           return c.json({ status: 'failure', error: 'invalid_api_key' }, 401);
         }
         keyArtifact = keyEntry;
         if (keyArtifact.status !== 'active') {
+          markAuditFailure(c, 'auth_rejected', 'invalid_api_key');
           return c.json({ status: 'failure', error: 'invalid_api_key' }, 401);
         }
         if (keyArtifact.keyHash && keyArtifact.keyHash !== keyHash) {
+          markAuditFailure(c, 'auth_rejected', 'invalid_api_key');
           return c.json({ status: 'failure', error: 'invalid_api_key' }, 401);
         }
         if (
           keyArtifact.expiresAt &&
           new Date(keyArtifact.expiresAt) < new Date()
         ) {
+          markAuditFailure(c, 'auth_rejected', 'invalid_api_key');
           return c.json({ status: 'failure', error: 'invalid_api_key' }, 401);
         }
       }
 
       const resolvedRoutingConfigId = keyArtifact?.defaultRoutingConfigId;
       if (!resolvedRoutingConfigId) {
+        markAuditFailure(c, 'config_rejected', 'no_routing_config');
         return c.json({ status: 'failure', error: 'no_routing_config' }, 404);
       }
       const routingConfigEntry =
         bundle.routingConfigs?.[resolvedRoutingConfigId];
       if (routingConfigEntry === undefined) {
+        markAuditFailure(c, 'config_rejected', 'routing_config_not_found');
         return c.json(
           { status: 'failure', error: 'routing_config_not_found' },
           404
@@ -175,11 +186,18 @@ export function createConfigResolver(options: ResolverOptions = {}) {
       });
       c.set('gatewaySettings', gatewaySettings);
       c.set('debugLog', Boolean(gatewaySettings.debug_log));
+      const audit = getAuditContext(c);
+      if (audit) {
+        audit.workspaceId = workspaceId;
+        audit.keyId = keyInfo?.keyId ?? null;
+        audit.cacheStatus = 'DISABLED';
+      }
 
       c.set('resolvedConfig', routingConfigArtifact.config);
       c.set('configEnvelope', routingConfigArtifact);
       return next();
     } catch {
+      markAuditFailure(c, 'config_rejected', 'config_resolution_failed');
       return c.json(
         { status: 'failure', error: 'config_resolution_failed' },
         503

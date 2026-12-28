@@ -2,7 +2,7 @@ import { Context } from 'hono';
 import { PolicyStateStore } from './stateStore';
 import { buildLimitExceededResponse } from './errors';
 import { registerUsageRecorder } from '../audit/usageAccounting';
-import { markAuditPolicy } from '../audit/context';
+import { markAuditFailure, markAuditPolicy } from '../audit/context';
 
 export interface CompiledRuleLike {
   ruleId: string;
@@ -79,6 +79,7 @@ export function createPolicyEnforcer(options: PolicyEnforcerOptions) {
           });
           if (!res.allowed) {
             markAuditPolicy(c, 'rejected', rule.ruleId);
+            markAuditFailure(c, 'policy_rejected', 'rate_limit_exceeded');
             return buildLimitExceededResponse({
               type: 'rate_limit_exceeded',
               message: 'Token rate limit exceeded',
@@ -90,6 +91,7 @@ export function createPolicyEnforcer(options: PolicyEnforcerOptions) {
           const spent = await store.getSpend(counterKey(pc, rule), win.start);
           if (spent >= rule.limit) {
             markAuditPolicy(c, 'rejected', rule.ruleId);
+            markAuditFailure(c, 'policy_rejected', 'budget_exceeded');
             return buildLimitExceededResponse({
               type: 'budget_exceeded',
               message: `Budget exceeded (${rule.window})`,
@@ -106,6 +108,7 @@ export function createPolicyEnforcer(options: PolicyEnforcerOptions) {
           });
           if (!res.allowed) {
             markAuditPolicy(c, 'rejected', rule.ruleId);
+            markAuditFailure(c, 'policy_rejected', 'rate_limit_exceeded');
             return buildLimitExceededResponse({
               type: 'rate_limit_exceeded',
               message: 'Request rate limit exceeded',

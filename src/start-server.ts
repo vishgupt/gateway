@@ -9,6 +9,7 @@ import { createNodeWebSocket } from '@hono/node-ws';
 import { realTimeHandlerNode } from './handlers/realtimeHandlerNode';
 import { requestValidator } from './middlewares/requestValidator';
 import conf from '../conf.json';
+import { getDefaultAuditEmitter } from './middlewares/audit';
 import {
   adminAuthLoginHandler,
   adminAuthMiddleware,
@@ -213,3 +214,20 @@ process.on('uncaughtException', (err) => {
 process.on('unhandledRejection', (err) => {
   console.error('Unhandled rejection', err);
 });
+
+let shuttingDown = false;
+async function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  server.close();
+  if ('closeIdleConnections' in server) {
+    (server as any).closeIdleConnections();
+  }
+  await Promise.race([
+    getDefaultAuditEmitter().flush(),
+    new Promise((resolve) => setTimeout(resolve, 2000)),
+  ]);
+  process.exit(0);
+}
+process.once('SIGTERM', () => void shutdown());
+process.once('SIGINT', () => void shutdown());

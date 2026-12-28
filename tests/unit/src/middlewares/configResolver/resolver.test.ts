@@ -1,6 +1,9 @@
 import { Hono } from 'hono';
 import { createHash } from 'crypto';
 import { createConfigResolver } from '../../../../../src/middlewares/configResolver';
+import { createAuditMiddleware } from '../../../../../src/middlewares/audit';
+import type { AuditEvent } from '../../../../../src/middlewares/audit/types';
+import { getAuditContext } from '../../../../../src/middlewares/audit/context';
 import { httpConfigSyncClient } from '../../../../../src/middlewares/configResolver/client';
 import { deploymentKey } from '../../../../../src/middlewares/configResolver/keys';
 import { createDeploymentStore } from '../../../../../src/middlewares/configResolver/store';
@@ -25,19 +28,45 @@ const mockedClient = httpConfigSyncClient as unknown as {
   reportSync: jest.Mock;
 };
 
+function makeEmitter(events: AuditEvent[]) {
+  return {
+    emit: (event: AuditEvent) => events.push(event),
+    flush: async () => {},
+    close: async () => {},
+    getMetrics: () => ({
+      enqueued: 0,
+      written: 0,
+      droppedDebug: 0,
+      droppedAudit: 0,
+      serializationErrors: 0,
+      queueDepth: 0,
+    }),
+  };
+}
+
 function makeApp(pollIntervalMs = 60000, sharedCache: any = null) {
   const app = new Hono();
+  const events: AuditEvent[] = [];
   const resolver = createConfigResolver({ pollIntervalMs, sharedCache });
+  app.use('/v1/*', createAuditMiddleware({ emitter: makeEmitter(events) }));
   app.use('/v1/*', resolver);
-  app.post('/v1/test', (c) =>
-    c.json({
+  app.post('/v1/test', (c) => {
+    const audit = getAuditContext(c);
+    return c.json({
       resolved: (c as any).get('resolvedConfig') ?? null,
       policy: (c as any).get('policyContext') ?? null,
       gatewaySettings: (c as any).get('gatewaySettings') ?? null,
       debugLog: (c as any).get('debugLog') ?? null,
-    })
-  );
+      audit: audit
+        ? {
+            workspaceId: audit.workspaceId,
+            keyId: audit.keyId,
+          }
+        : null,
+    });
+  });
   (app as any).resolver = resolver;
+  (app as any).events = events;
   return app;
 }
 
@@ -177,6 +206,15 @@ describe('configResolver (shared Redis directory protocol)', () => {
     expect(body.resolved).toEqual({ provider: 'openai', apiKey: 'sk' });
     expect(body.policy.rules[0].ruleId).toBe('r1');
     expect(body.policy.prices[0].model).toBe('gpt-4o');
+    expect(body.audit).toEqual({ workspaceId: 'ws-1', keyId: 'key-1' });
+    const events = (app as any).events as AuditEvent[];
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      workspace_id: 'ws-1',
+      key_id: 'key-1',
+      status_code: 200,
+      outcome: 'success',
+    });
     expect(mockedClient.fetchDeployment).not.toHaveBeenCalled();
   });
 
@@ -227,6 +265,7 @@ describe('configResolver (shared Redis directory protocol)', () => {
       cache_ttl_ms: 1000,
     });
     expect(body.debugLog).toBe(true);
+    expect(body.audit).toEqual({ workspaceId: 'ws-3', keyId: 'key-1' });
   });
 
   it('serves a second key from the same bundle', async () => {
@@ -388,5 +427,32 @@ describe('configResolver (shared Redis directory protocol)', () => {
     });
     expect(keyRes.status).toBe(401);
     expect(((await keyRes.json()) as any).error).toBe('invalid_api_key');
+  });
+
+  it('records auth rejection in audit context for invalid api key', async () => {
+    const shared = createMemorySharedConfigCache();
+    const token = await shared.acquireLeader('leader', 1000);
+    expect(token).toBeTruthy();
+    await shared.setDirectoryReadiness({
+      leaderToken: token!,
+      ttlMs: 5000,
+      syncedAt: 1,
+      workspaceCount: 0,
+    });
+    const app = makeApp(60000, shared);
+    const res = await app.request('/v1/test', {
+      method: 'POST',
+      headers: { 'x-portkey-api-key': 'pk_unknown' },
+    });
+    expect(res.status).toBe(401);
+    const events = (app as any).events as AuditEvent[];
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      status_code: 401,
+      outcome: 'auth_rejected',
+      error_code: 'invalid_api_key',
+      workspace_id: null,
+      key_id: null,
+    });
   });
 });
