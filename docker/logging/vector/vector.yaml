@@ -2,18 +2,22 @@ data_dir: /var/lib/vector
 
 sources:
   data_plane_logs:
-    type: docker_logs
-    include_labels:
-      - com.docker.compose.service=data-plane
+    type: file
+    include:
+      - /var/log/gateway/audit.ndjson*
+    read_from: beginning
 
 transforms:
   parse_event:
     type: remap
     inputs: [data_plane_logs]
     source: |
-      container = .container_name
-      container_id = .container_id
+      container = get_env_var("DATA_PLANE_CONTAINER") ?? "data-plane"
+      pod = get_env_var("DATA_PLANE_POD") ?? container
       node = .host
+      if node == null {
+        node = get_env_var("HOSTNAME") ?? "local"
+      }
       raw_message = .message
       parsed, err = parse_json(raw_message)
       environment = get_env_var("ENVIRONMENT") ?? "local"
@@ -31,9 +35,8 @@ transforms:
           "environment": environment,
           "region": region,
           "node": node,
-          "pod": container,
-          "container": container,
-          "container_id": container_id
+          "pod": pod,
+          "container": container
         }
       } else {
         . = parsed
@@ -42,9 +45,8 @@ transforms:
         .environment = environment
         .region = region
         .node = node
-        .pod = container
+        .pod = pod
         .container = container
-        del(.container_id)
       }
 
   validate_event:
@@ -250,6 +252,7 @@ transforms:
         "environment": .environment,
         "region": .region,
         "node": .node,
+        "pod": .pod,
         "container": .container
       }
 
@@ -312,46 +315,44 @@ tests:
         type: log
         log_fields:
           message: '{"schema_version": 1, "event_id": "audit-1", "event_type": "api_request", "occurred_at": "2026-12-28T10:00:00.000Z", "request_id": "req-1", "trace_id": null, "workspace_id": "ws-1", "key_id": "key-1", "method": "POST", "endpoint": "/v1/chat/completions", "provider": "openai", "model": "gpt-4o", "status_code": 200, "outcome": "success", "stream": true, "duration_ms": 10, "ttfb_ms": 5, "retry_count": 0, "cache_status": "DISABLED", "usage_available": true, "prompt_tokens": 4, "completion_tokens": 6, "total_tokens": 10, "cost_usd": 1.5e-07, "policy_decision": "not_applicable", "policy_rule_id": null, "error_code": null, "instance_id": "instance-1", "extra": "should-be-stripped", "debug": {"sampled": true, "sample_rate": 1, "redaction_version": 1, "request_headers": "{\"authorization\":\"Bearer secret\",\"x-portkey-config\":\"{\\\"api_key\\\":\\\"secret\\\"}\",\"content-type\":\"application/json\"}", "request_body": "{\"max_tokens\":100,\"api_key\":\"secret\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\"}", "truncated": false}}'
-          container_name: 'data-plane-1'
-          container_id: 'abc'
           host: 'node-1'
     outputs:
       - extract_from: audit_projection
         conditions:
           - type: vrl
             source: |
-              .event_id == "audit-1" && .stream == true && .usage_available == true && !exists(.debug) && !exists(.extra) && .collector_version == "0.39.0" && .container == "data-plane-1" && .node == "node-1"
+              .event_id == "audit-1" && .stream == true && .usage_available == true && !exists(.debug) && !exists(.extra) && .collector_version == "0.39.0" && .container == "data-plane" && .pod == "data-plane" && .node == "node-1"
       - extract_from: debug_projection
         conditions:
           - type: vrl
             source: |
-              .event_id == "audit-1" && .truncated == false && .redaction_version == 1 && contains(string!(.request_headers), "[REDACTED]") && !contains(string!(.request_headers), "Bearer secret") && contains(string!(.request_body), "max_tokens") && contains(string!(.request_body), "[REDACTED]") && !contains(string!(.request_body), "BEGIN PRIVATE KEY")
+              .event_id == "audit-1" && .truncated == false && .redaction_version == 1 && .container == "data-plane" && .pod == "data-plane" && contains(string!(.request_headers), "[REDACTED]") && !contains(string!(.request_headers), "Bearer secret") && contains(string!(.request_body), "max_tokens") && contains(string!(.request_body), "[REDACTED]") && !contains(string!(.request_body), "BEGIN PRIVATE KEY")
   - name: malformed json routes to dlq projection
     inputs:
       - insert_at: parse_event
         type: log
         log_fields:
           message: 'not-json'
-          container_name: 'data-plane-1'
           host: 'node-1'
     outputs:
       - extract_from: malformed_projection
         conditions:
           - type: vrl
             source: |
-              .collector_error == true && .error == "invalid_json" && .raw_message == "not-json"
+              .collector_error == true && .error == "invalid_json" && .raw_message == "not-json" && .container == "data-plane" && .pod == "data-plane" && .node == "node-1"
   - name: missing required field routes to dlq projection
     inputs:
       - insert_at: parse_event
         type: log
         log_fields:
           message: '{"event_id": "audit-3", "event_type": "api_request", "occurred_at": "2026-12-28T10:00:00.000Z", "request_id": "req-1", "trace_id": null, "workspace_id": "ws-1", "key_id": "key-1", "method": "POST", "endpoint": "/v1/chat/completions", "provider": "openai", "model": "gpt-4o", "status_code": 200, "outcome": "success", "stream": false, "duration_ms": 10, "ttfb_ms": 5, "retry_count": 0, "cache_status": "DISABLED", "usage_available": true, "prompt_tokens": 4, "completion_tokens": 6, "total_tokens": 10, "cost_usd": 1.5e-07, "policy_decision": "not_applicable", "policy_rule_id": null, "error_code": null, "instance_id": "instance-1", "extra": "should-be-stripped"}'
+          host: 'node-1'
     outputs:
       - extract_from: malformed_projection
         conditions:
           - type: vrl
             source: |
-              .collector_error == true && .error == "missing_required_fields"
+              .collector_error == true && .error == "missing_required_fields" && .container == "data-plane" && .pod == "data-plane" && .node == "node-1"
   - name: valid audit without debug
     inputs:
       - insert_at: parse_event

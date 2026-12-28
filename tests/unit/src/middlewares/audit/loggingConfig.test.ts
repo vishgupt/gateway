@@ -21,8 +21,13 @@ describe('logging pipeline deployment contract', () => {
 
   it('configures the Vector collector for routing, validation, redaction, metadata and durable Kafka delivery', () => {
     const vector = read('docker/logging/vector/vector.yaml');
-    expect(vector).toContain('type: docker_logs');
-    expect(vector).toContain('- com.docker.compose.service=data-plane');
+    expect(vector).toContain('type: file');
+    expect(vector).toContain('/var/log/gateway/audit.ndjson*');
+    expect(vector).toContain('read_from: beginning');
+    expect(vector).not.toContain('type: docker_logs');
+    expect(vector).not.toContain('com.docker.compose.service=data-plane');
+    expect(vector).toContain('DATA_PLANE_CONTAINER');
+    expect(vector).toContain('DATA_PLANE_POD');
     expect(vector).toContain('validate_event');
     expect(vector).toContain('missing_required_fields');
     expect(vector).toContain('audit_projection');
