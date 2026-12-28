@@ -8,12 +8,14 @@ const context = {
   defaults: {
     gateway_lockout: false,
     debug_log: true,
+    debug_log_sample_rate: 0.2,
     request_timeout_ms: 5000,
   },
   workspace: { gateway_lockout: true },
   effective: {
     gateway_lockout: true,
     debug_log: true,
+    debug_log_sample_rate: 0.2,
     request_timeout_ms: 5000,
   },
 };
@@ -54,11 +56,64 @@ describe('GatewaySettingsPage', () => {
     fireEvent.change(screen.getByLabelText('Workspace cache TTL cap (ms)'), {
       target: { value: '1000' },
     });
+    const wsSample = screen.getByLabelText('Workspace debug log sample rate');
+    fireEvent.change(wsSample, { target: { value: '0.3' } });
     fireEvent.click(screen.getByRole('button', { name: /save overrides/i }));
     await waitFor(() => expect(workspacePuts.length).toBe(1));
     expect(workspacePuts[0]).toEqual({
       gateway_lockout: false,
+      debug_log_sample_rate: 0.3,
       cache_ttl_ms: 1000,
     });
+  });
+
+  it('shows effective and inherited debug log sample rate', async () => {
+    mockFetch((url) => {
+      if (url === '/v1/admin/gateway-settings') {
+        return { body: { data: context } };
+      }
+      return { body: { data: {} } };
+    });
+    render(
+      <MemoryRouter>
+        <GatewaySettingsPage />
+      </MemoryRouter>
+    );
+    expect(
+      await screen.findByText('Inherited from organization')
+    ).toBeInTheDocument();
+    expect(screen.getAllByText('0.2')).toHaveLength(2);
+  });
+
+  it('rejects a workspace debug log sample rate outside 0..1', async () => {
+    const workspacePuts: any[] = [];
+    mockFetch((url, init) => {
+      if (
+        url === '/v1/admin/gateway-settings/workspace' &&
+        init?.method === 'PUT'
+      ) {
+        workspacePuts.push(jsonBody(init));
+        return { body: { data: context } };
+      }
+      if (url === '/v1/admin/gateway-settings') {
+        return { body: { data: context } };
+      }
+      return { body: { data: {} } };
+    });
+    render(
+      <MemoryRouter>
+        <GatewaySettingsPage />
+      </MemoryRouter>
+    );
+    expect(
+      await screen.findByText('Inherited from organization')
+    ).toBeInTheDocument();
+    const wsSample = screen.getByLabelText('Workspace debug log sample rate');
+    fireEvent.change(wsSample, { target: { value: '-0.1' } });
+    fireEvent.click(screen.getByRole('button', { name: /save overrides/i }));
+    expect(
+      await screen.findByText('Debug log sample rate must be between 0 and 1')
+    ).toBeInTheDocument();
+    expect(workspacePuts.length).toBe(0);
   });
 });

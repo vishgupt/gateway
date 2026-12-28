@@ -29,6 +29,15 @@ function parsePositive(
   return { value: parsed };
 }
 
+function parseSampleRate(value: string): { value?: number; error?: string } {
+  if (value.trim() === '') return {};
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
+    return { error: 'Debug log sample rate must be between 0 and 1' };
+  }
+  return { value: parsed };
+}
+
 export function OrgGatewayDefaultsPage() {
   const { selectedOrgId, selectedOrganization } = useScope();
   const { data, error, loading, reload } = useLoad(
@@ -40,6 +49,7 @@ export function OrgGatewayDefaultsPage() {
   );
   const [lockout, setLockout] = useState(false);
   const [debugLog, setDebugLog] = useState(false);
+  const [debugLogSampleRate, setDebugLogSampleRate] = useState('');
   const [timeoutMs, setTimeoutMs] = useState('');
   const [cacheTtlMs, setCacheTtlMs] = useState('');
   const [saving, setSaving] = useState(false);
@@ -51,6 +61,11 @@ export function OrgGatewayDefaultsPage() {
     const defaults = data.defaults ?? {};
     setLockout(Boolean(defaults.gateway_lockout));
     setDebugLog(Boolean(defaults.debug_log));
+    setDebugLogSampleRate(
+      defaults.debug_log_sample_rate !== undefined
+        ? String(defaults.debug_log_sample_rate)
+        : ''
+    );
     setTimeoutMs(
       defaults.request_timeout_ms !== undefined
         ? String(defaults.request_timeout_ms)
@@ -76,9 +91,17 @@ export function OrgGatewayDefaultsPage() {
       setActionError(cache.error);
       return;
     }
+    const sample = parseSampleRate(debugLogSampleRate);
+    if (sample.error) {
+      setActionError(sample.error);
+      return;
+    }
     const payload: GatewaySettings = {
       gateway_lockout: lockout,
       debug_log: debugLog,
+      ...(sample.value !== undefined
+        ? { debug_log_sample_rate: sample.value }
+        : {}),
       ...(timeout.value !== undefined
         ? { request_timeout_ms: timeout.value }
         : {}),
@@ -110,7 +133,7 @@ export function OrgGatewayDefaultsPage() {
       ) : (
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
           <Card className="xl:col-span-2">
-            <form onSubmit={onSubmit} className="space-y-5">
+            <form onSubmit={onSubmit} noValidate className="space-y-5">
               <div className="space-y-2.5">
                 <Toggle
                   checked={lockout}
@@ -126,6 +149,17 @@ export function OrgGatewayDefaultsPage() {
                 />
               </div>
               <div className="grid grid-cols-1 gap-4 border-t border-slate-100 pt-5 sm:grid-cols-2">
+                <Field label="Debug log sample rate">
+                  <Input
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.01"
+                    value={debugLogSampleRate}
+                    onChange={(e) => setDebugLogSampleRate(e.target.value)}
+                    placeholder="0–1"
+                  />
+                </Field>
                 <Field label="Request timeout cap (ms)">
                   <Input
                     type="number"

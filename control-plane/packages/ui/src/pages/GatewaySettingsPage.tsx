@@ -35,6 +35,15 @@ function parsePositive(
   return { value: parsed };
 }
 
+function parseSampleRate(value: string): { value?: number; error?: string } {
+  if (value.trim() === '') return {};
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
+    return { error: 'Debug log sample rate must be between 0 and 1' };
+  }
+  return { value: parsed };
+}
+
 function SettingRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center justify-between gap-3 py-1.5 text-sm">
@@ -50,6 +59,8 @@ export function GatewaySettingsPage() {
   );
   const [wsLockoutMode, setWsLockoutMode] = useState<OverrideMode>('inherit');
   const [wsDebugLogMode, setWsDebugLogMode] = useState<OverrideMode>('inherit');
+  const [wsDebugSampleOverride, setWsDebugSampleOverride] = useState(false);
+  const [wsDebugSampleRate, setWsDebugSampleRate] = useState('');
   const [wsTimeoutOverride, setWsTimeoutOverride] = useState(false);
   const [wsTimeout, setWsTimeout] = useState('');
   const [wsCacheOverride, setWsCacheOverride] = useState(false);
@@ -63,6 +74,11 @@ export function GatewaySettingsPage() {
     const workspace = data.workspace ?? {};
     setWsLockoutMode(modeFromValue(workspace.gateway_lockout));
     setWsDebugLogMode(modeFromValue(workspace.debug_log));
+    const hasSample = workspace.debug_log_sample_rate !== undefined;
+    setWsDebugSampleOverride(hasSample);
+    setWsDebugSampleRate(
+      hasSample ? String(workspace.debug_log_sample_rate) : ''
+    );
     const hasTimeout = workspace.request_timeout_ms !== undefined;
     setWsTimeoutOverride(hasTimeout);
     setWsTimeout(hasTimeout ? String(workspace.request_timeout_ms) : '');
@@ -85,12 +101,20 @@ export function GatewaySettingsPage() {
       setActionError(cache.error);
       return;
     }
+    const sample = parseSampleRate(wsDebugSampleRate);
+    if (wsDebugSampleOverride && sample.error) {
+      setActionError(sample.error);
+      return;
+    }
     const payload: GatewaySettings = {};
     if (wsLockoutMode !== 'inherit') {
       payload.gateway_lockout = wsLockoutMode === 'enabled';
     }
     if (wsDebugLogMode !== 'inherit') {
       payload.debug_log = wsDebugLogMode === 'enabled';
+    }
+    if (wsDebugSampleOverride && sample.value !== undefined) {
+      payload.debug_log_sample_rate = sample.value;
     }
     if (wsTimeoutOverride) {
       payload.request_timeout_ms = Number(wsTimeout);
@@ -132,7 +156,7 @@ export function GatewaySettingsPage() {
             <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
               Effective for this workspace
             </div>
-            <div className="mt-3 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
+            <div className="mt-3 grid grid-cols-2 gap-4 text-sm sm:grid-cols-5">
               <div>
                 <div className="text-xs text-slate-500">Gateway lockout</div>
                 <div className="font-medium text-slate-900">
@@ -143,6 +167,16 @@ export function GatewaySettingsPage() {
                 <div className="text-xs text-slate-500">Debug log</div>
                 <div className="font-medium text-slate-900">
                   {effective.debug_log ? 'Enabled' : 'Disabled'}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-slate-500">
+                  Debug log sample rate
+                </div>
+                <div className="font-medium text-slate-900">
+                  {effective.debug_log_sample_rate !== undefined
+                    ? String(effective.debug_log_sample_rate)
+                    : 'Not set'}
                 </div>
               </div>
               <div>
@@ -185,6 +219,10 @@ export function GatewaySettingsPage() {
                   value={defaults.debug_log ? 'Enabled' : 'Disabled'}
                 />
                 <SettingRow
+                  label="Debug log sample rate"
+                  value={defaultValue('debug_log_sample_rate')}
+                />
+                <SettingRow
                   label="Request timeout cap"
                   value={defaultValue('request_timeout_ms', ' ms')}
                 />
@@ -209,7 +247,11 @@ export function GatewaySettingsPage() {
                 Saved as draft. They apply to this workspace on the next
                 deployment.
               </p>
-              <form onSubmit={onSaveWorkspace} className="mt-5 space-y-4">
+              <form
+                onSubmit={onSaveWorkspace}
+                noValidate
+                className="mt-5 space-y-4"
+              >
                 <Field label="Gateway lockout override">
                   <Select
                     value={wsLockoutMode}
@@ -240,6 +282,41 @@ export function GatewaySettingsPage() {
                     <option value="disabled">Disabled</option>
                   </Select>
                 </Field>
+                <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
+                  <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={wsDebugSampleOverride}
+                      onChange={(e) =>
+                        setWsDebugSampleOverride(e.target.checked)
+                      }
+                      className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    Debug log sample rate override
+                  </label>
+                  <Field label="Workspace debug log sample rate">
+                    <Input
+                      type="number"
+                      min="0"
+                      max="1"
+                      step="0.01"
+                      value={wsDebugSampleRate}
+                      onChange={(e) => {
+                        setWsDebugSampleRate(e.target.value);
+                        if (e.target.value.trim() !== '') {
+                          setWsDebugSampleOverride(true);
+                        }
+                      }}
+                      placeholder="0–1"
+                    />
+                  </Field>
+                  <p className="text-xs text-slate-500">
+                    Organization default:{' '}
+                    {defaults.debug_log_sample_rate !== undefined
+                      ? String(defaults.debug_log_sample_rate)
+                      : 'Not set'}
+                  </p>
+                </div>
                 <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
                   <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-700">
                     <input
