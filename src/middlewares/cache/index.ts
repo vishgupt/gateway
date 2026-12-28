@@ -4,10 +4,7 @@ const inMemoryCache: any = {};
 
 const CACHE_STATUS = {
   HIT: 'HIT',
-  SEMANTIC_HIT: 'SEMANTIC HIT',
   MISS: 'MISS',
-  SEMANTIC_MISS: 'SEMANTIC MISS',
-  REFRESH: 'REFRESH',
   DISABLED: 'DISABLED',
 };
 

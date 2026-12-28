@@ -16,7 +16,6 @@ export interface AuditEmitterOptions {
   write?: (line: string, callback?: AuditWriteCallback) => boolean | void;
   waitForDrain?: (callback: () => void) => void | (() => void);
   maxQueueSize?: number;
-  now?: () => number;
   onDrop?: (
     event: AuditEvent,
     kind: 'debug' | 'audit',

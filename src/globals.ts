@@ -12,25 +12,14 @@ export const POSSIBLE_RETRY_STATUS_HEADERS = [
 
 export const HEADER_KEYS: Record<string, string> = {
   API_KEY: `x-${POWERED_BY}-api-key`,
-  MODE: `x-${POWERED_BY}-mode`,
-  RETRIES: `x-${POWERED_BY}-retry-count`,
   PROVIDER: `x-${POWERED_BY}-provider`,
-  CONFIG: `x-${POWERED_BY}-config`,
   TRACE_ID: `x-${POWERED_BY}-trace-id`,
-  CACHE: `x-${POWERED_BY}-cache`,
-  METADATA: `x-${POWERED_BY}-metadata`,
-  FORWARD_HEADERS: `x-${POWERED_BY}-forward-headers`,
-  CUSTOM_HOST: `x-${POWERED_BY}-custom-host`,
-  REQUEST_TIMEOUT: `x-${POWERED_BY}-request-timeout`,
-  STRICT_OPEN_AI_COMPLIANCE: `x-${POWERED_BY}-strict-open-ai-compliance`,
   CONTENT_TYPE: `Content-Type`,
-  VIRTUAL_KEY: `x-${POWERED_BY}-virtual-key`,
 };
 
 export const RESPONSE_HEADER_KEYS: Record<string, string> = {
   RETRY_ATTEMPT_COUNT: `x-${POWERED_BY}-retry-attempt-count`,
   LAST_USED_OPTION_INDEX: `x-${POWERED_BY}-last-used-option-index`,
-  LAST_USED_OPTION_PARAMS: `x-${POWERED_BY}-last-used-option-params`,
   CACHE_STATUS: `x-${POWERED_BY}-cache-status`,
   TRACE_ID: `x-${POWERED_BY}-trace-id`,
 };

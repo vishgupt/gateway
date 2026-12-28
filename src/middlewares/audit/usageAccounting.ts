@@ -1,6 +1,6 @@
 import { Context } from 'hono';
 import { UsageTotals } from '../policyEnforcer/usage';
-import { AuditContextState, getAuditContext } from './context';
+import { getAuditContext } from './context';
 
 export interface UsageMeta {
   provider?: string;
@@ -75,5 +75,3 @@ export async function recordObservedUsage(
     await recorder(usage, costUsd);
   }
 }
-
-export type AuditStateForUsage = AuditContextState;

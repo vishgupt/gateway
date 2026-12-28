@@ -43,11 +43,11 @@ describe('RequestContext', () => {
     mockRequestHeaders = {
       [HEADER_KEYS.CONTENT_TYPE]: 'application/json',
       [HEADER_KEYS.TRACE_ID]: 'trace-123',
-      [HEADER_KEYS.METADATA]: '{"userId": "user123"}',
-      [HEADER_KEYS.FORWARD_HEADERS]: 'x-custom-header,x-another-header',
-      [HEADER_KEYS.CUSTOM_HOST]: 'https://custom.api.com',
-      [HEADER_KEYS.REQUEST_TIMEOUT]: '45000',
-      [HEADER_KEYS.STRICT_OPEN_AI_COMPLIANCE]: 'true',
+      'x-portkey-metadata': '{"userId": "user123"}',
+      'x-portkey-forward-headers': 'x-custom-header,x-another-header',
+      'x-portkey-custom-host': 'https://custom.api.com',
+      'x-portkey-request-timeout': '45000',
+      'x-portkey-strict-open-ai-compliance': 'true',
       authorization: 'Bearer sk-test123',
       'x-custom-header': 'custom-value',
     };
@@ -323,7 +323,7 @@ describe('RequestContext', () => {
   describe('strictOpenAiCompliance getter', () => {
     it('ignores legacy strict-compliance header', () => {
       const headers = {
-        [HEADER_KEYS.STRICT_OPEN_AI_COMPLIANCE]: 'false',
+        'x-portkey-strict-open-ai-compliance': 'false',
       };
       const context = new RequestContext(
         mockContext,

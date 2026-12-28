@@ -1,22 +1,5 @@
 import { Context } from 'hono';
-import {
-  AZURE_OPEN_AI,
-  BEDROCK,
-  WORKERS_AI,
-  HEADER_KEYS,
-  POWERED_BY,
-  GOOGLE_VERTEX_AI,
-  OPEN_AI,
-  AZURE_AI_INFERENCE,
-  ANTHROPIC,
-  CONTENT_TYPES,
-  HUGGING_FACE,
-  STABILITY_AI,
-  SAGEMAKER,
-  FIREWORKS_AI,
-  CORTEX,
-  ORACLE,
-} from '../globals';
+import { HEADER_KEYS, POWERED_BY, CONTENT_TYPES } from '../globals';
 import { endpointStrings } from '../providers/types';
 import { Options, Params, StrategyModes, Targets } from '../types/requestBody';
 import { convertKeysToCamelCase } from '../utils';
@@ -42,7 +25,6 @@ import {
 // Services
 import { CacheResponseObject, CacheService } from './services/cacheService';
 import { HooksService } from './services/hooksService';
-import { PreRequestValidatorService } from './services/preRequestValidatorService';
 import { ProviderContext } from './services/providerContext';
 import { RequestContext } from './services/requestContext';
 import { ResponseService } from './services/responseService';
@@ -157,10 +139,6 @@ function constructRequestHeaders(
     delete headers['content-type'];
     if (fn === 'uploadFile') {
       headers['Content-Type'] = requestHeaders['content-type'];
-      if (requestHeaders[`x-${POWERED_BY}-file-purpose`]) {
-        headers[`x-${POWERED_BY}-file-purpose`] =
-          requestHeaders[`x-${POWERED_BY}-file-purpose`];
-      }
     }
   }
 
@@ -420,41 +398,6 @@ export async function tryPost(
       fetchOptions,
       createdAt: cacheResponseObject.createdAt,
       executionTime: 0,
-    });
-
-    markAuditResponseMeta(c, {
-      retryCount: 0,
-      cacheStatus: cacheResponseObject.cacheStatus,
-      statusCode: response.status,
-    });
-
-    return response;
-  }
-
-  // Prerequest validator (For virtual key budgets)
-  const preRequestValidatorService = new PreRequestValidatorService(
-    c,
-    requestContext
-  );
-  const { response: preRequestValidatorResponse, modelPricingConfig } =
-    await preRequestValidatorService.getResponse();
-
-  if (modelPricingConfig) {
-    requestContext.updateModelPricingConfig(modelPricingConfig);
-  }
-  if (preRequestValidatorResponse) {
-    const { response } = await responseService.create({
-      response: preRequestValidatorResponse,
-      responseTransformer: undefined,
-      isResponseAlreadyMapped: false,
-      cache: {
-        isCacheHit: false,
-        cacheStatus: cacheResponseObject.cacheStatus,
-        cacheKey: cacheResponseObject.cacheKey,
-      },
-      retryAttempt: 0,
-      fetchOptions,
-      createdAt: new Date(),
     });
 
     markAuditResponseMeta(c, {

@@ -1,8 +1,8 @@
-import { Context, Next } from 'hono';
+import { Context } from 'hono';
 import { HEADER_KEYS } from '../globals';
 import { env } from 'hono/adapter';
 
-export const modelsHandler = async (context: Context, next: Next) => {
+export const modelsHandler = async (context: Context) => {
   const apiKey = context.req.header(HEADER_KEYS.API_KEY);
   const controlPlaneURL = env(context).ALBUS_BASEPATH;
 

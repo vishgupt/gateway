@@ -213,8 +213,4 @@ export class RequestContext {
       this.providerOption
     );
   }
-
-  updateModelPricingConfig(modelPricingConfig: Record<string, any>) {
-    this.providerOption.modelPricingConfig = modelPricingConfig;
-  }
 }
