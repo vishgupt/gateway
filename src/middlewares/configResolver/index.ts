@@ -113,6 +113,17 @@ export function createConfigResolver(options: ResolverOptions = {}) {
         }
       }
       if (!workspaceId) {
+        if (await syncer.isDirectoryReady()) {
+          if (keyHash) {
+            return c.json({ status: 'failure', error: 'invalid_api_key' }, 401);
+          }
+          if (routingConfigId) {
+            return c.json(
+              { status: 'failure', error: 'routing_config_not_found' },
+              404
+            );
+          }
+        }
         return c.json({ status: 'failure', error: 'config_unavailable' }, 503);
       }
 

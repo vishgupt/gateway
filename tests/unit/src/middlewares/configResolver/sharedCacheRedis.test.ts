@@ -72,8 +72,25 @@ describe('SharedConfigCache Redis', () => {
         workspaceId: ws,
         keyId: 'k4',
       });
-      await cache.deleteWorkspace(ws);
-      expect(await cache.getVersion(ws)).toBeNull();
+      expect(
+        await cache.setDirectoryReadiness({
+          leaderToken: currentToken!,
+          ttlMs: 5000,
+          syncedAt: 123,
+          workspaceCount: 1,
+        })
+      ).toBe(true);
+      expect(await cache.getDirectoryReadiness()).toEqual({
+        syncedAt: 123,
+        workspaceCount: 1,
+      });
+      await cache.clearDirectoryReadiness('stale-token');
+      expect(await cache.getDirectoryReadiness()).not.toBeNull();
+      await cache.clearDirectoryReadiness(currentToken!);
+      expect(await cache.getDirectoryReadiness()).toBeNull();
+
+      await cache.deleteWorkspace(ws, currentToken!);
+      expect(await cache.getVersion(ws)).toBe(0);
       expect(await cache.getKeyDirectory('h-three')).toBeNull();
     } finally {
       await cache.delete('leader').catch(() => {});

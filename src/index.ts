@@ -15,7 +15,7 @@ import { getRuntimeKey } from 'hono/adapter';
 import { requestValidator } from './middlewares/requestValidator';
 import { hooks } from './middlewares/hooks';
 import { memoryCache } from './middlewares/cache';
-import { configResolver } from './middlewares/configResolver';
+import { configResolver, defaultSyncer } from './middlewares/configResolver';
 import {
   policyEnforcer,
   setDefaultPolicyStateStore,
@@ -132,6 +132,23 @@ if (runtime === 'node') {
  * Returns a greeting message.
  */
 app.get('/', (c) => c.text('AI Gateway says hey!'));
+
+app.get('/health', async (c) => {
+  const configured =
+    getRuntimeKey() === 'node' &&
+    Boolean((globalThis as any)?.process?.env?.CONFIG_SERVICE_URL);
+  if (!configured) {
+    return c.json({ ok: true, status: 'ok', directoryReady: true });
+  }
+  const directoryReady = await defaultSyncer.isDirectoryReady();
+  if (!directoryReady) {
+    return c.json(
+      { ok: false, status: 'degraded', directoryReady: false },
+      503
+    );
+  }
+  return c.json({ ok: true, status: 'ok', directoryReady: true });
+});
 
 // Use prettyJSON middleware for all routes
 app.use('*', prettyJSON());

@@ -346,4 +346,32 @@ describe('configResolver (shared Redis directory protocol)', () => {
     expect(res.status).toBe(401);
     expect(((await res.json()) as any).error).toBe('invalid_api_key');
   });
+
+  it('returns 401/404 for absent identity once directories are ready', async () => {
+    const shared = createMemorySharedConfigCache();
+    const token = await shared.acquireLeader('leader', 1000);
+    expect(token).toBeTruthy();
+    await shared.setDirectoryReadiness({
+      leaderToken: token!,
+      ttlMs: 5000,
+      syncedAt: 1,
+      workspaceCount: 0,
+    });
+    const app = makeApp(60000, shared);
+    const keyRes = await app.request('/v1/test', {
+      method: 'POST',
+      headers: { 'x-portkey-api-key': 'pk_unknown' },
+    });
+    expect(keyRes.status).toBe(401);
+    expect(((await keyRes.json()) as any).error).toBe('invalid_api_key');
+
+    const cfgRes = await app.request('/v1/test', {
+      method: 'POST',
+      headers: { 'x-portkey-config': 'cfg-unknown' },
+    });
+    expect(cfgRes.status).toBe(404);
+    expect(((await cfgRes.json()) as any).error).toBe(
+      'routing_config_not_found'
+    );
+  });
 });

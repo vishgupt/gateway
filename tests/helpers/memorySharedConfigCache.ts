@@ -25,6 +25,10 @@ export function createMemorySharedConfigCache(): SharedConfigCacheLike & {
     workspaces,
     leader: null as string | null,
     leaderCounter: 0,
+    directoryReady: null as {
+      syncedAt: number;
+      workspaceCount: number;
+    } | null,
     async getJson<T>(key: string): Promise<T | null> {
       return store.has(key)
         ? (JSON.parse(JSON.stringify(store.get(key))) as T)
@@ -93,7 +97,7 @@ export function createMemorySharedConfigCache(): SharedConfigCacheLike & {
       for (const [id, entry] of Array.from(cfgDirs.entries())) {
         if (entry.workspaceId === workspaceId) cfgDirs.delete(id);
       }
-      versions.delete(workspaceId);
+      versions.set(workspaceId, 0);
       workspaces.delete(workspaceId);
     },
     async acquireLeader(instanceId: string, _ttlMs?: number) {
@@ -140,6 +144,25 @@ export function createMemorySharedConfigCache(): SharedConfigCacheLike & {
       }
       workspaces.add(input.workspaceId);
       return true;
+    },
+    async setDirectoryReadiness(input: {
+      leaderToken: string;
+      ttlMs: number;
+      syncedAt: number;
+      workspaceCount: number;
+    }) {
+      if (cache.leader !== input.leaderToken) return false;
+      cache.directoryReady = {
+        syncedAt: input.syncedAt,
+        workspaceCount: input.workspaceCount,
+      };
+      return true;
+    },
+    async clearDirectoryReadiness(leaderToken: string) {
+      if (cache.leader === leaderToken) cache.directoryReady = null;
+    },
+    async getDirectoryReadiness() {
+      return cache.directoryReady ? { ...cache.directoryReady } : null;
     },
     async publishInvalidation() {},
     async close() {},

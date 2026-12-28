@@ -356,12 +356,26 @@ export class WorkspaceSyncer {
     )) {
       try {
         const target = await this.sharedCache.getVersion(workspaceId);
+        if (target === 0) {
+          await this.evictWorkspace(workspaceId, null);
+          continue;
+        }
         if (target !== null && target > snapshot.version) {
           await this.hydrateWorkspaceFromCache(workspaceId, target, ctx);
         }
       } catch {
         // keep local snapshot; retry next tick
       }
+    }
+  }
+
+  async isDirectoryReady(): Promise<boolean> {
+    if (!this.sharedCache) return false;
+    try {
+      const state = await this.sharedCache.getDirectoryReadiness();
+      return Boolean(state);
+    } catch {
+      return false;
     }
   }
 
@@ -428,8 +442,14 @@ export class WorkspaceSyncer {
       for (const snap of this.snapshots.values()) {
         snap.lastCheckedAt = this.now();
       }
+      if (canWriteShared && this.sharedCache && leaderToken) {
+        await this.sharedCache
+          .clearDirectoryReadiness(leaderToken)
+          .catch(() => {});
+      }
       return;
     }
+    let hadFailure = false;
 
     const known = new Set(this.snapshots.keys());
     if (this.sharedCache) {
@@ -477,7 +497,7 @@ export class WorkspaceSyncer {
               sharedOptions
             );
           } catch {
-            // best effort shared cache repair
+            hadFailure = true;
           }
         } else {
           snap.lastCheckedAt = this.now();
@@ -487,7 +507,24 @@ export class WorkspaceSyncer {
       try {
         await this.applyDeployment(ws, remote, ctx, sharedOptions);
       } catch {
-        // NACK already reported; keep last-known-good state
+        hadFailure = true;
+      }
+    }
+
+    if (canWriteShared && this.sharedCache && leaderToken) {
+      if (hadFailure) {
+        await this.sharedCache
+          .clearDirectoryReadiness(leaderToken)
+          .catch(() => {});
+      } else {
+        await this.sharedCache
+          .setDirectoryReadiness({
+            leaderToken,
+            ttlMs: Math.max(this.opts.pollIntervalMs * 2, 15000),
+            syncedAt: this.now(),
+            workspaceCount: Object.keys(active).length,
+          })
+          .catch(() => {});
       }
     }
   }

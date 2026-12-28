@@ -147,13 +147,17 @@ describe('WorkspaceSyncer', () => {
     expect(await shared.getConfigDirectory('cfg-b')).toEqual({
       workspaceId: 'ws-b',
     });
+    expect(await shared.getDirectoryReadiness()).toEqual({
+      syncedAt: expect.any(Number),
+      workspaceCount: 2,
+    });
 
     client.fetchActiveDeployments.mockResolvedValueOnce({ 'ws-b': 2 });
     await syncer.pollDue(ctx);
     expect(syncer.getSnapshot('ws-a')).toBeNull();
     expect(syncer.getSnapshot('ws-b')?.version).toBe(2);
     expect(await shared.getKeyDirectory('hash-a')).toBeNull();
-    expect(await shared.getVersion('ws-a')).toBeNull();
+    expect(await shared.getVersion('ws-a')).toBe(0);
   });
 
   it('rehydrates shared cache from local snapshot when Redis lost directories', async () => {
@@ -181,7 +185,7 @@ describe('WorkspaceSyncer', () => {
     });
     await applySeed(syncer, client, 'ws-repair', 1, b);
     await shared.deleteWorkspace('ws-repair');
-    expect(await shared.getVersion('ws-repair')).toBeNull();
+    expect(await shared.getVersion('ws-repair')).toBe(0);
     client.fetchActiveDeployments.mockResolvedValueOnce({ 'ws-repair': 1 });
     await syncer.pollDue(ctx);
     expect(await shared.getVersion('ws-repair')).toBe(1);
@@ -357,6 +361,43 @@ describe('WorkspaceSyncer', () => {
     expect(shared.versions.get('ws-fence')).toBe(3);
     expect(shared.keyDirs.has('h-new')).toBe(true);
     expect(shared.keyDirs.has('h-stale')).toBe(false);
+  });
+
+  it('evicts local snapshots when a follower observes a workspace tombstone', async () => {
+    const shared = createMemorySharedConfigCache();
+    const client = makeClient();
+    const follower = new WorkspaceSyncer({
+      client,
+      store: createDeploymentStore(shared),
+      pollIntervalMs: 100,
+      sharedCache: shared,
+      instanceId: 'follower',
+    });
+    const key = {
+      keyId: 'k1',
+      keyHash: 'h1',
+      status: 'active',
+      scopes: [],
+      defaultRoutingConfigId: null,
+      expiresAt: null,
+      policies: { rules: [] },
+    };
+    await applySeed(
+      follower,
+      client,
+      'ws-tombstone',
+      1,
+      bundle('ws-tombstone', { keys: { k1: key } })
+    );
+    expect(follower.getKeyInfo('h1')).toBeDefined();
+
+    shared.leader = 'leader:1';
+    await shared.deleteWorkspace('ws-tombstone', 'leader:1');
+    shared.leader = 'other-leader:2';
+    await follower.pollDue(ctx);
+    expect(follower.getSnapshot('ws-tombstone')).toBeNull();
+    expect(follower.getKeyInfo('h1')).toBeUndefined();
+    expect(await shared.getVersion('ws-tombstone')).toBe(0);
   });
 
   it('does not allow shared workspace version to move backward', async () => {

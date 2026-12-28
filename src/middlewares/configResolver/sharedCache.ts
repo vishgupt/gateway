@@ -12,6 +12,7 @@ const keys = {
   workspaces: `${PREFIX}workspaces`,
   version: (workspaceId: string) => `${PREFIX}version:${workspaceId}`,
   leader: `${PREFIX}leader`,
+  directoryReadiness: `${PREFIX}directories:ready`,
 };
 
 export interface KeyDirectoryEntry {
@@ -56,6 +57,17 @@ export interface SharedConfigCacheLike {
   listConfigDirectoryIds(workspaceId: string): Promise<string[]>;
   deleteWorkspace(workspaceId: string, leaderToken?: string): Promise<void>;
   acquireLeader(instanceId: string, ttlMs: number): Promise<string | null>;
+  setDirectoryReadiness(input: {
+    leaderToken: string;
+    ttlMs: number;
+    syncedAt: number;
+    workspaceCount: number;
+  }): Promise<boolean>;
+  clearDirectoryReadiness(leaderToken: string): Promise<void>;
+  getDirectoryReadiness(): Promise<{
+    syncedAt: number;
+    workspaceCount: number;
+  } | null>;
   applyWorkspaceDirectories(input: WorkspaceDirectoryUpdate): Promise<boolean>;
   publishInvalidation(workspaceId: string, version: number): Promise<void>;
   close(): Promise<void>;
@@ -105,10 +117,36 @@ for _, id in ipairs(configIds) do
 end
 redis.call('DEL', keySetKey)
 redis.call('DEL', cfgSetKey)
-redis.call('DEL', prefix .. 'version:' .. workspaceId)
+redis.call('SET', prefix .. 'version:' .. workspaceId, '0', 'PX', tonumber(ARGV[4]))
 redis.call('SREM', prefix .. 'workspaces', workspaceId)
 return 1
 `;
+
+const READINESS_SET_LUA = `
+local prefix = ARGV[1]
+local token = ARGV[2]
+local payload = ARGV[3]
+local ttlMs = tonumber(ARGV[4])
+local leader = redis.call('GET', prefix .. 'leader')
+if leader ~= token then
+  return 0
+end
+redis.call('SET', prefix .. 'directories:ready', payload, 'PX', ttlMs)
+return 1
+`;
+
+const READINESS_CLEAR_LUA = `
+local prefix = ARGV[1]
+local token = ARGV[2]
+local leader = redis.call('GET', prefix .. 'leader')
+if leader ~= token then
+  return 0
+end
+redis.call('DEL', prefix .. 'directories:ready')
+return 1
+`;
+
+const WORKSPACE_TOMBSTONE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 const APPLY_DIRECTORY_LUA = `
 local prefix = ARGV[1]
@@ -328,7 +366,8 @@ export class SharedConfigCache implements SharedConfigCacheLike {
       0,
       PREFIX,
       workspaceId,
-      leaderToken ?? ''
+      leaderToken ?? '',
+      WORKSPACE_TOMBSTONE_TTL_MS
     );
   }
 
@@ -362,6 +401,50 @@ export class SharedConfigCache implements SharedConfigCacheLike {
       JSON.stringify(input.configIds)
     );
     return Number(result) === 1;
+  }
+
+  async setDirectoryReadiness(input: {
+    leaderToken: string;
+    ttlMs: number;
+    syncedAt: number;
+    workspaceCount: number;
+  }): Promise<boolean> {
+    const payload = JSON.stringify({
+      ready: true,
+      syncedAt: input.syncedAt,
+      workspaceCount: input.workspaceCount,
+    });
+    const result: any = await this.client.eval(
+      READINESS_SET_LUA,
+      0,
+      PREFIX,
+      input.leaderToken,
+      payload,
+      Math.max(1000, Math.floor(input.ttlMs))
+    );
+    return Number(result) === 1;
+  }
+
+  async clearDirectoryReadiness(leaderToken: string): Promise<void> {
+    await this.client.eval(READINESS_CLEAR_LUA, 0, PREFIX, leaderToken);
+  }
+
+  async getDirectoryReadiness(): Promise<{
+    syncedAt: number;
+    workspaceCount: number;
+  } | null> {
+    const raw = await this.client.get(keys.directoryReadiness);
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || parsed.ready !== true) return null;
+      return {
+        syncedAt: Number(parsed.syncedAt) || 0,
+        workspaceCount: Number(parsed.workspaceCount) || 0,
+      };
+    } catch {
+      return null;
+    }
   }
 
   async publishInvalidation(workspaceId: string, version: number) {
