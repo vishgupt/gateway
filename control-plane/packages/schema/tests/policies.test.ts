@@ -151,6 +151,48 @@ describe('policy schemas', () => {
       cache_ttl_ms: 5000,
     });
     expect(
+      gatewaySettingsSchema.safeParse({
+        debug_log: true,
+        debug_log_sample_rate: 0.25,
+      }).success
+    ).toBe(true);
+    expect(
+      gatewaySettingsSchema.safeParse({
+        debug_log: true,
+        debug_log_sample_rate: 0,
+      }).success
+    ).toBe(true);
+    expect(
+      gatewaySettingsSchema.safeParse({
+        debug_log: true,
+        debug_log_sample_rate: 1,
+      }).success
+    ).toBe(true);
+    expect(
+      gatewaySettingsSchema.safeParse({
+        debug_log_sample_rate: -0.01,
+      }).success
+    ).toBe(false);
+    expect(
+      gatewaySettingsSchema.safeParse({
+        debug_log_sample_rate: 1.01,
+      }).success
+    ).toBe(false);
+    expect(
+      gatewaySettingsSchema.safeParse({
+        debug_log_sample_rate: '0.5',
+      }).success
+    ).toBe(false);
+    expect(
+      resolveGatewaySettings(
+        { debug_log: true, debug_log_sample_rate: 0.5 },
+        { debug_log_sample_rate: 0.1 }
+      )
+    ).toEqual({
+      debug_log: true,
+      debug_log_sample_rate: 0.1,
+    });
+    expect(
       modelPriceUpsertSchema.safeParse({
         provider: 'openai',
         model: 'gpt-4o',

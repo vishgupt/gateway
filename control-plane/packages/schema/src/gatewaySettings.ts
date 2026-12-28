@@ -5,6 +5,7 @@ export const gatewaySettingsSchema = z.object({
   request_timeout_ms: z.number().positive().optional(),
   cache_ttl_ms: z.number().positive().optional(),
   debug_log: z.boolean().optional(),
+  debug_log_sample_rate: z.number().min(0).max(1).optional(),
 });
 
 export type GatewaySettings = z.infer<typeof gatewaySettingsSchema>;

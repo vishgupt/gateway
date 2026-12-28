@@ -99,6 +99,7 @@ export interface GatewaySettings {
   request_timeout_ms?: number;
   cache_ttl_ms?: number;
   debug_log?: boolean;
+  debug_log_sample_rate?: number;
 }
 
 export interface GatewaySettingsContext {
