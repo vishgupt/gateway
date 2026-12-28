@@ -11,6 +11,7 @@ import {
   truncateAll,
 } from '../../control-plane/packages/admin-api/tests/helpers/db';
 import { setupTestSigningEnv } from '../helpers/signing';
+import { createMemorySharedConfigCache } from '../helpers/memorySharedConfigCache';
 
 const DB_URL = process.env.TEST_DATABASE_URL;
 
@@ -82,8 +83,12 @@ describe('config sync over HTTP', () => {
       return originalFetch(input, init);
     };
 
+    const shared = createMemorySharedConfigCache();
     const gatewayApp = new Hono();
-    const resolver = createConfigResolver({ pollIntervalMs: 0 });
+    const resolver = createConfigResolver({
+      pollIntervalMs: 0,
+      sharedCache: shared,
+    });
     gatewayApp.use('/v1/*', resolver);
     gatewayApp.post('/v1/test', (c) =>
       c.json({
@@ -91,6 +96,8 @@ describe('config sync over HTTP', () => {
         policy: (c as any).get('policyContext') ?? null,
       })
     );
+    const ctx = { baseUrl: 'http://cs.local', token: 'tok' };
+    await resolver.syncer.pollDue(ctx);
 
     const first = await gatewayApp.request('/v1/test', {
       method: 'POST',
@@ -105,10 +112,7 @@ describe('config sync over HTTP', () => {
       credentials: { api_key: 'sk-2' },
     });
     expect((await deployWorkspace({ pool }, wsId)).ok).toBe(true);
-    await resolver.syncer.pollDue({
-      baseUrl: 'http://cs.local',
-      token: 'tok',
-    });
+    await resolver.syncer.pollDue(ctx);
 
     const second = await gatewayApp.request('/v1/test', {
       method: 'POST',

@@ -20,8 +20,6 @@ describe('migrations', () => {
           'workspace_deployments',
           'policies',
           'model_prices',
-          'active_api_keys',
-          'active_routing_configs',
           'data_plane_instances',
           'deployment_sync_acks',
           'global_config_state',
@@ -36,6 +34,8 @@ describe('migrations', () => {
         'policy_rules',
         'policy_bindings',
         'outbox_events',
+        'active_api_keys',
+        'active_routing_configs',
       ]) {
         expect(names).not.toContain(legacy);
       }

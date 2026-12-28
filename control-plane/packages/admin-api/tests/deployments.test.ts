@@ -269,17 +269,6 @@ describe('workspace deployments', () => {
 
     const keyArtifact = deployment!.bundle.keys[key.id];
     expect(keyArtifact.keyHash).toBe(hashApiKey(key.key));
-    const activeKeys = await pool.query(
-      'SELECT * FROM active_api_keys WHERE workspace_id = $1',
-      [wsId]
-    );
-    expect(activeKeys.rows.length).toBe(1);
-    expect(activeKeys.rows[0].key_id).toBe(key.id);
-    const activeConfigs = await pool.query(
-      'SELECT * FROM active_routing_configs WHERE workspace_id = $1',
-      [wsId]
-    );
-    expect(activeConfigs.rows.length).toBe(1);
     expect(keyArtifact.defaultRoutingConfigId).toBe(cfg.id);
     expect(keyArtifact.policies.rules[0]).toMatchObject({
       scope: 'workspace',

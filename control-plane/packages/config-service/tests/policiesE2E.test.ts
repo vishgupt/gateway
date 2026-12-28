@@ -37,7 +37,7 @@ describe('policies end-to-end', () => {
     if (pool) await pool.end();
   });
 
-  it('publishes policies and prices and serves them via bootstrap', async () => {
+  it('publishes policies and prices in the signed deployment bundle', async () => {
     if (!DB_URL) return;
     const providers = createProviderRepo(pool);
     const routingConfigs = createRoutingConfigRepo(pool);
@@ -54,7 +54,7 @@ describe('policies end-to-end', () => {
       slug: 'pc-main',
       config: { provider: '@openai-prod' },
     });
-    const { record: keyRecord, plaintextKey } = await apiKeys.create(wsId, {
+    const { record: keyRecord } = await apiKeys.create(wsId, {
       name: 'default',
       default_routing_config_id: config.id,
     });
@@ -75,16 +75,14 @@ describe('policies end-to-end', () => {
     expect((await deployWorkspace({ pool }, wsId)).ok).toBe(true);
 
     const app = createConfigServiceApp({ pool, token: 'secret' });
-    const res = await app.request('/internal/bootstrap', {
-      method: 'POST',
+    const res = await app.request(`/internal/deployments/${wsId}/1`, {
       headers: {
         'content-type': 'application/json',
         'x-config-service-token': 'secret',
       },
-      body: JSON.stringify({ apiKey: plaintextKey }),
     });
     expect(res.status).toBe(200);
-    const data = ((await res.json()) as any).data;
+    const data = { deployment: ((await res.json()) as any).data };
     expect(
       data.deployment.bundle.keys[keyRecord.id].policies.rules[0]
     ).toMatchObject({

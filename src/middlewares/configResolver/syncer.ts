@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { BootstrapResponseData, ConfigSyncClient, SyncContext } from './client';
+import { ConfigSyncClient, SyncContext } from './client';
 import { DeploymentStoreLike } from './store';
 import { deploymentKey } from './keys';
 import {
@@ -227,7 +227,7 @@ export class WorkspaceSyncer {
         }
       }
     } catch {
-      // fall through to bootstrap
+      // directory miss
     }
     return null;
   }
@@ -258,27 +258,39 @@ export class WorkspaceSyncer {
     }
   }
 
-  async seedFromBootstrap(
-    data: BootstrapResponseData,
-    keyHash?: string,
+  async hydrateWorkspaceWithFallback(
+    workspaceId: string,
     ctx?: SyncContext
-  ): Promise<void> {
-    const deployment = data.deployment;
-    if (!deployment) throw new Error('deployment_missing');
-    const manifestSha256 = await this.applyVerifiedDeployment(
-      data.workspaceId,
-      deployment,
-      data.version,
-      ctx,
-      { write: true, publish: true }
-    );
-    if (keyHash && data.keyId) {
-      this.rememberKey(keyHash, {
-        workspaceId: data.workspaceId,
-        keyId: data.keyId,
-      });
+  ): Promise<boolean> {
+    if (!this.sharedCache) return false;
+    let target: number | null;
+    try {
+      target = await this.sharedCache.getVersion(workspaceId);
+    } catch {
+      return false;
     }
-    if (!manifestSha256) throw new Error('manifest_hash_missing');
+    if (!target) return false;
+    if (await this.hydrateWorkspaceFromCache(workspaceId, target, ctx)) {
+      return true;
+    }
+    if (!ctx) return false;
+    try {
+      await this.applyDeployment(workspaceId, target, ctx, {
+        write: false,
+        publish: false,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private snapshotToDeployment(snapshot: Snapshot): SignedDeployment {
+    return {
+      manifest: snapshot.signedManifest.manifest,
+      bundle: snapshot.bundle,
+      signature: snapshot.signedManifest.signature,
+    };
   }
 
   async applyDeployment(
@@ -317,14 +329,21 @@ export class WorkspaceSyncer {
     }
   }
 
-  private async evictWorkspace(workspaceId: string) {
+  private async evictWorkspace(
+    workspaceId: string,
+    sharedToken?: string | null
+  ) {
     this.snapshots.delete(workspaceId);
     for (const [hash, info] of Array.from(this.keyMap.entries())) {
       if (info.workspaceId === workspaceId) this.keyMap.delete(hash);
     }
     if (!this.sharedCache) return;
+    if (sharedToken === null) return;
     try {
-      await this.sharedCache.deleteWorkspace(workspaceId);
+      await this.sharedCache.deleteWorkspace(
+        workspaceId,
+        sharedToken ?? undefined
+      );
     } catch {
       // shared cache is disposable
     }
@@ -371,7 +390,6 @@ export class WorkspaceSyncer {
   }
 
   async pollDue(ctx: SyncContext): Promise<void> {
-    let leader = true;
     let leaderToken: string | null = null;
     let canWriteShared = false;
     if (this.sharedCache) {
@@ -387,91 +405,89 @@ export class WorkspaceSyncer {
         leaderToken = token;
         canWriteShared = true;
       } catch {
-        // Redis is unavailable; pull locally but do not mutate shared state
-        leader = true;
+        // Redis unavailable; pull locally but do not mutate shared state
         canWriteShared = false;
       }
     }
-    if (!leader) {
-      await this.refreshLocalFromSharedCache(ctx);
-      return;
-    }
-
-    const workspaces = new Set(this.snapshots.keys());
-    if (this.sharedCache) {
-      try {
-        for (const ws of await this.sharedCache.listWorkspaces()) {
-          workspaces.add(ws);
-        }
-      } catch {
-        // use locally known workspaces
-      }
-    }
-    const due = Array.from(workspaces).filter((ws) => {
-      const snap = this.snapshots.get(ws);
-      return (
-        !snap || this.now() - snap.lastCheckedAt >= this.opts.pollIntervalMs
-      );
-    });
-    if (!due.length) return;
 
     const sharedOptions = {
       write: canWriteShared,
       token: leaderToken,
       publish: canWriteShared,
     };
+    const evictSharedToken = canWriteShared
+      ? leaderToken
+      : this.sharedCache
+        ? null
+        : undefined;
+
+    let active: Record<string, number>;
     try {
-      const versions = await this.opts.client.fetchDeployments(ctx, due);
-      for (const ws of due) {
-        const snap = this.snapshots.get(ws);
-        const remote = versions[ws] as number | undefined;
-        if (remote === undefined || remote === null) {
-          if (snap) {
-            await this.evictWorkspace(ws);
-          } else if (this.sharedCache) {
-            try {
-              await this.sharedCache.deleteWorkspace(ws);
-            } catch {
-              // best effort
-            }
-          }
-          continue;
-        }
-        if (snap && remote <= snap.version) {
-          snap.lastCheckedAt = this.now();
-          continue;
-        }
-        if (!snap) {
-          if (this.sharedCache) {
-            try {
-              const cachedVersion = await this.sharedCache.getVersion(ws);
-              if (
-                cachedVersion === remote &&
-                (await this.hydrateWorkspaceFromCache(ws, remote, ctx))
-              ) {
-                continue;
-              }
-            } catch {
-              // fall through to control-plane apply
-            }
-          }
-          try {
-            await this.applyDeployment(ws, remote, ctx, sharedOptions);
-          } catch {
-            // NACK already reported; keep shared/local state untouched
-          }
-          continue;
-        }
-        try {
-          await this.applyDeployment(ws, remote, ctx, sharedOptions);
-        } catch {
-          // NACK already reported; keep last-known-good snapshot
-        }
-      }
+      active = await this.opts.client.fetchActiveDeployments(ctx);
     } catch {
-      for (const ws of due) {
-        const snap = this.snapshots.get(ws);
-        if (snap) snap.lastCheckedAt = this.now();
+      for (const snap of this.snapshots.values()) {
+        snap.lastCheckedAt = this.now();
+      }
+      return;
+    }
+
+    const known = new Set(this.snapshots.keys());
+    if (this.sharedCache) {
+      try {
+        for (const ws of await this.sharedCache.listWorkspaces()) {
+          known.add(ws);
+        }
+      } catch {
+        // use locally known workspaces
+      }
+    }
+    for (const ws of known) {
+      if (!(ws in active)) {
+        await this.evictWorkspace(ws, evictSharedToken);
+      }
+    }
+
+    for (const [ws, remoteRaw] of Object.entries(active)) {
+      const remote = Number(remoteRaw);
+      if (!Number.isFinite(remote) || remote <= 0) {
+        await this.evictWorkspace(ws, evictSharedToken);
+        continue;
+      }
+      const snap = this.snapshots.get(ws);
+      if (snap && snap.version > remote) {
+        snap.lastCheckedAt = this.now();
+        continue;
+      }
+      if (snap && snap.version === remote) {
+        let sharedVersion: number | null = null;
+        if (canWriteShared && this.sharedCache) {
+          try {
+            sharedVersion = await this.sharedCache.getVersion(ws);
+          } catch {
+            sharedVersion = null;
+          }
+        }
+        if (canWriteShared && sharedVersion !== remote) {
+          try {
+            await this.applyVerifiedDeployment(
+              ws,
+              this.snapshotToDeployment(snap),
+              snap.version,
+              ctx,
+              sharedOptions
+            );
+          } catch {
+            // best effort shared cache repair
+          }
+        } else {
+          snap.lastCheckedAt = this.now();
+        }
+        continue;
+      }
+      try {
+        await this.applyDeployment(ws, remote, ctx, sharedOptions);
+      } catch {
+        // NACK already reported; keep last-known-good state
       }
     }
   }

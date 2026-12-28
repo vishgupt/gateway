@@ -17,18 +17,8 @@ export interface SyncReportPayload {
   }>;
 }
 
-export interface BootstrapResponseData {
-  workspaceId: string;
-  version: number;
-  keyId?: string;
-  deployment: SignedDeployment;
-}
-
 export interface ConfigSyncClient {
-  bootstrap(
-    ctx: SyncContext,
-    input: { apiKey?: string; routingConfigId?: string }
-  ): Promise<{ status: number; data?: BootstrapResponseData; error?: string }>;
+  fetchActiveDeployments(ctx: SyncContext): Promise<Record<string, number>>;
   fetchDeployments(
     ctx: SyncContext,
     workspaceIds: string[]
@@ -49,16 +39,14 @@ function headers(ctx: SyncContext) {
 }
 
 export const httpConfigSyncClient: ConfigSyncClient = {
-  async bootstrap(ctx, input) {
+  async fetchActiveDeployments(ctx) {
     const res = await fetch(
-      `${ctx.baseUrl.replace(/\/$/, '')}/internal/bootstrap`,
-      { method: 'POST', headers: headers(ctx), body: JSON.stringify(input) }
+      `${ctx.baseUrl.replace(/\/$/, '')}/internal/deployments`,
+      { headers: headers(ctx) }
     );
-    if (res.ok) {
-      const body: any = await res.json();
-      return { status: 200, data: body.data };
-    }
-    return { status: res.status, error: 'bootstrap_failed' };
+    if (!res.ok) throw new Error('active_deployments_failed');
+    const body: any = await res.json();
+    return body.data ?? {};
   },
   async fetchDeployments(ctx, workspaceIds) {
     const res = await fetch(

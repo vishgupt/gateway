@@ -547,39 +547,6 @@ async function activatePendingDeployment(
         [workspaceId, deploymentId]
       );
 
-      const snapshot = deployment.source_snapshot as WorkspaceSnapshot;
-      const version = Number(deployment.version);
-      await client.query(
-        'DELETE FROM active_api_keys WHERE workspace_id = $1',
-        [workspaceId]
-      );
-      await client.query(
-        'DELETE FROM active_routing_configs WHERE workspace_id = $1',
-        [workspaceId]
-      );
-      for (const key of snapshot.api_keys ?? []) {
-        await client.query(
-          `INSERT INTO active_api_keys
-             (key_hash, workspace_id, key_id, version, status, expires_at)
-           VALUES ($1,$2,$3,$4,$5,$6)`,
-          [
-            key.key_hash,
-            workspaceId,
-            key.id,
-            version,
-            key.status ?? 'active',
-            key.expires_at ?? null,
-          ]
-        );
-      }
-      for (const cfg of snapshot.routing_configs ?? []) {
-        await client.query(
-          `INSERT INTO active_routing_configs
-             (routing_config_id, workspace_id, version)
-           VALUES ($1,$2,$3)`,
-          [cfg.id, workspaceId, version]
-        );
-      }
       await client.query('COMMIT');
       return {
         ok: true,

@@ -140,28 +140,6 @@ CREATE TRIGGER workspaces_validate_active_deployment
   EXECUTE FUNCTION validate_workspace_active_deployment();
 
 
-CREATE TABLE active_api_keys (
-  key_hash TEXT PRIMARY KEY,
-  workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-  key_id UUID NOT NULL,
-  version BIGINT NOT NULL,
-  status TEXT NOT NULL,
-  expires_at TIMESTAMPTZ,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE INDEX active_api_keys_workspace_idx ON active_api_keys (workspace_id);
-
-CREATE TABLE active_routing_configs (
-  routing_config_id UUID PRIMARY KEY,
-  workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-  version BIGINT NOT NULL,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE INDEX active_routing_configs_workspace_idx
-  ON active_routing_configs (workspace_id);
-
 CREATE TABLE data_plane_instances (
   id UUID PRIMARY KEY,
   protocol_version INTEGER NOT NULL,

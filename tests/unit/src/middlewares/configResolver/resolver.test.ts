@@ -13,7 +13,7 @@ import {
 
 jest.mock('../../../../../src/middlewares/configResolver/client', () => ({
   httpConfigSyncClient: {
-    bootstrap: jest.fn(),
+    fetchActiveDeployments: jest.fn(),
     fetchDeployments: jest.fn(),
     fetchDeployment: jest.fn(),
     reportSync: jest.fn().mockResolvedValue(undefined),
@@ -21,7 +21,7 @@ jest.mock('../../../../../src/middlewares/configResolver/client', () => ({
 }));
 
 const mockedClient = httpConfigSyncClient as unknown as {
-  bootstrap: jest.Mock;
+  fetchActiveDeployments: jest.Mock;
   fetchDeployments: jest.Mock;
   fetchDeployment: jest.Mock;
   reportSync: jest.Mock;
@@ -67,29 +67,37 @@ function bundleFor(workspaceId: string, overrides: Record<string, any> = {}) {
   return testBundle({ workspaceId, ...overrides });
 }
 
-function bootstrapData(
+async function seedSharedDeployment(
+  shared: ReturnType<typeof createMemorySharedConfigCache>,
   workspaceId: string,
   version: number,
-  bundle: any,
-  keyId?: string
+  bundle: any
 ) {
-  return {
+  const deployment = signedTestDeployment(workspaceId, version, bundle);
+  const store = createDeploymentStore(shared);
+  await store.set(deploymentKey(workspaceId, version), deployment);
+  const keyEntries: Array<[string, string]> = [];
+  for (const [keyId, key] of Object.entries<any>(bundle.keys ?? {})) {
+    if (key?.keyHash) keyEntries.push([key.keyHash, keyId]);
+  }
+  await shared.applyWorkspaceDirectories({
     workspaceId,
     version,
-    ...(keyId ? { keyId } : {}),
-    deployment: signedTestDeployment(workspaceId, version, bundle),
-  };
+    keyEntries,
+    configIds: Object.keys(bundle.routingConfigs ?? {}),
+  });
+  return deployment;
 }
 
-describe('configResolver (bundle protocol)', () => {
+describe('configResolver (shared Redis directory protocol)', () => {
   beforeAll(() => {
     process.env.CONFIG_SERVICE_URL = 'http://cs.local';
     process.env.CONFIG_SERVICE_TOKEN = 'tok';
     setupTestSigningEnv();
   });
-  beforeEach(() => jest.resetAllMocks());
+  beforeEach(() => jest.clearAllMocks());
 
-  it('passes through inline config without calling config service', async () => {
+  it('passes through inline config without resolving', async () => {
     const app = makeApp();
     const res = await app.request('/v1/test', {
       method: 'POST',
@@ -97,11 +105,12 @@ describe('configResolver (bundle protocol)', () => {
     });
     expect(res.status).toBe(200);
     expect(((await res.json()) as any).resolved).toBeNull();
-    expect(mockedClient.bootstrap).not.toHaveBeenCalled();
+    expect(mockedClient.fetchDeployment).not.toHaveBeenCalled();
   });
 
-  it('bootstraps on cold miss and serves compiled bundle', async () => {
-    const keyArtifact = keyEntry('key-1', sha('pk_test'), {
+  it('resolves a cold pod from shared bundle and serves key policies/prices', async () => {
+    const shared = createMemorySharedConfigCache();
+    const key = keyEntry('key-1', sha('pk_test'), {
       defaultRoutingConfigId: 'cfg-1',
       policies: {
         rules: [
@@ -116,27 +125,26 @@ describe('configResolver (bundle protocol)', () => {
         ],
       },
     });
-    const rcfg = {
-      'cfg-1': { config: { provider: 'openai', apiKey: 'sk' } },
-    };
-    const prices = [
-      {
-        provider: 'openai',
-        model: 'gpt-4o',
-        inputCostPerMillion: 1,
-        outputCostPerMillion: 2,
-      },
-    ];
-    const bundle = bundleFor('ws-1', {
-      keys: { 'key-1': keyArtifact },
-      routingConfigs: rcfg,
-      prices,
-    });
-    mockedClient.bootstrap.mockResolvedValueOnce({
-      status: 200,
-      data: bootstrapData('ws-1', 1, bundle, 'key-1'),
-    });
-    const app = makeApp();
+    await seedSharedDeployment(
+      shared,
+      'ws-1',
+      1,
+      bundleFor('ws-1', {
+        keys: { 'key-1': key },
+        routingConfigs: {
+          'cfg-1': { config: { provider: 'openai', apiKey: 'sk' } },
+        },
+        prices: [
+          {
+            provider: 'openai',
+            model: 'gpt-4o',
+            inputCostPerMillion: 1,
+            outputCostPerMillion: 2,
+          },
+        ],
+      })
+    );
+    const app = makeApp(60000, shared);
     const res = await app.request('/v1/test', {
       method: 'POST',
       headers: { 'x-portkey-api-key': 'pk_test' },
@@ -146,10 +154,11 @@ describe('configResolver (bundle protocol)', () => {
     expect(body.resolved).toEqual({ provider: 'openai', apiKey: 'sk' });
     expect(body.policy.rules[0].ruleId).toBe('r1');
     expect(body.policy.prices[0].model).toBe('gpt-4o');
+    expect(mockedClient.fetchDeployment).not.toHaveBeenCalled();
   });
 
   it('uses workspace policy rules for config-id-only requests', async () => {
-    const rcfg = { 'cfg-3': { config: { provider: 'openai' } } };
+    const shared = createMemorySharedConfigCache();
     const gs = {
       gatewaySettings: {
         gateway_lockout: true,
@@ -170,15 +179,16 @@ describe('configResolver (bundle protocol)', () => {
         ],
       },
     };
-    const bundle = bundleFor('ws-3', {
-      routingConfigs: rcfg,
-      gatewaySettings: gs,
-    });
-    mockedClient.bootstrap.mockResolvedValueOnce({
-      status: 200,
-      data: bootstrapData('ws-3', 1, bundle),
-    });
-    const app = makeApp();
+    await seedSharedDeployment(
+      shared,
+      'ws-3',
+      1,
+      bundleFor('ws-3', {
+        routingConfigs: { 'cfg-3': { config: { provider: 'openai' } } },
+        gatewaySettings: gs,
+      })
+    );
+    const app = makeApp(60000, shared);
     const res = await app.request('/v1/test', {
       method: 'POST',
       headers: { 'x-portkey-config': 'cfg-3' },
@@ -186,7 +196,7 @@ describe('configResolver (bundle protocol)', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as any;
     expect(body.policy.rules[0].scope).toBe('workspace');
-    expect(body.enforcements ?? body.gatewaySettings).toMatchObject({
+    expect(body.gatewaySettings).toMatchObject({
       gateway_lockout: true,
       request_timeout_ms: 5000,
       cache_ttl_ms: 1000,
@@ -194,20 +204,44 @@ describe('configResolver (bundle protocol)', () => {
     expect(body.debugLog).toBe(true);
   });
 
-  it('rejects revoked key after deployment refresh', async () => {
+  it('serves a second key from the same bundle', async () => {
+    const shared = createMemorySharedConfigCache();
+    const b = bundleFor('ws-keys', {
+      keys: {
+        'key-1': keyEntry('key-1', sha('pk_one')),
+        'key-2': keyEntry('key-2', sha('pk_two')),
+      },
+      routingConfigs: {
+        'cfg-1': { config: { provider: 'openai', apiKey: 'sk' } },
+      },
+    });
+    await seedSharedDeployment(shared, 'ws-keys', 1, b);
+    const app = makeApp(60000, shared);
+    const first = await app.request('/v1/test', {
+      method: 'POST',
+      headers: { 'x-portkey-api-key': 'pk_one' },
+    });
+    expect(first.status).toBe(200);
+    const second = await app.request('/v1/test', {
+      method: 'POST',
+      headers: { 'x-portkey-api-key': 'pk_two' },
+    });
+    expect(second.status).toBe(200);
+  });
+
+  it('rejects revoked key after leader poll refresh', async () => {
+    const shared = createMemorySharedConfigCache();
     const activeKey = keyEntry('key-2', sha('pk_revoke'), {
       defaultRoutingConfigId: 'cfg-2',
     });
     const rcfg = { 'cfg-2': { config: { provider: 'openai' } } };
-    const b1 = bundleFor('ws-2', {
-      keys: { 'key-2': activeKey },
-      routingConfigs: rcfg,
-    });
-    mockedClient.bootstrap.mockResolvedValueOnce({
-      status: 200,
-      data: bootstrapData('ws-2', 1, b1, 'key-2'),
-    });
-    const app = makeApp(0);
+    await seedSharedDeployment(
+      shared,
+      'ws-2',
+      1,
+      bundleFor('ws-2', { keys: { 'key-2': activeKey }, routingConfigs: rcfg })
+    );
+    const app = makeApp(0, shared);
     const first = await app.request('/v1/test', {
       method: 'POST',
       headers: { 'x-portkey-api-key': 'pk_revoke' },
@@ -215,14 +249,16 @@ describe('configResolver (bundle protocol)', () => {
     expect(first.status).toBe(200);
 
     const revokedKey = { ...activeKey, status: 'revoked' };
-    const b2 = bundleFor('ws-2', {
-      keys: { 'key-2': revokedKey },
-      routingConfigs: rcfg,
-    });
-    mockedClient.fetchDeployments.mockResolvedValueOnce({ 'ws-2': 2 });
-    mockedClient.fetchDeployment.mockResolvedValueOnce(
-      signedTestDeployment('ws-2', 2, b2)
+    const v2 = signedTestDeployment(
+      'ws-2',
+      2,
+      bundleFor('ws-2', {
+        keys: { 'key-2': revokedKey },
+        routingConfigs: rcfg,
+      })
     );
+    mockedClient.fetchActiveDeployments.mockResolvedValueOnce({ 'ws-2': 2 });
+    mockedClient.fetchDeployment.mockResolvedValueOnce(v2);
     await (app as any).resolver.syncer.pollDue(ctx);
     expect(mockedClient.reportSync).toHaveBeenCalled();
 
@@ -233,163 +269,46 @@ describe('configResolver (bundle protocol)', () => {
     expect(second.status).toBe(401);
   });
 
-  it('returns 503 when cold miss and config service unavailable', async () => {
-    mockedClient.bootstrap.mockRejectedValueOnce(new Error('down'));
-    const app = makeApp();
+  it('returns 503 when directory is unavailable', async () => {
+    const shared = createMemorySharedConfigCache();
+    const app = makeApp(60000, shared);
     const res = await app.request('/v1/test', {
       method: 'POST',
       headers: { 'x-portkey-api-key': 'pk_offline' },
     });
     expect(res.status).toBe(503);
+    expect(((await res.json()) as any).error).toBe('config_unavailable');
+    expect(mockedClient.fetchDeployment).not.toHaveBeenCalled();
   });
 
-  it('serves a second key from the same bundle without another bootstrap', async () => {
-    const key1 = keyEntry('key-1', sha('pk_one'));
-    const key2 = keyEntry('key-2', sha('pk_two'));
-    const b = bundleFor('ws-keys', {
-      keys: { 'key-1': key1, 'key-2': key2 },
+  it('fetches deployment content by workspace/version when L2 bundle is missing', async () => {
+    const shared = createMemorySharedConfigCache();
+    const key = keyEntry('key-1', sha('pk_missing_l2'));
+    const b = bundleFor('ws-missing-l2', {
+      keys: { 'key-1': key },
       routingConfigs: {
         'cfg-1': { config: { provider: 'openai', apiKey: 'sk' } },
       },
     });
-    mockedClient.bootstrap.mockResolvedValueOnce({
-      status: 200,
-      data: bootstrapData('ws-keys', 1, b, 'key-1'),
+    const deployment = signedTestDeployment('ws-missing-l2', 1, b);
+    await shared.applyWorkspaceDirectories({
+      workspaceId: 'ws-missing-l2',
+      version: 1,
+      keyEntries: [[key.keyHash, 'key-1']],
+      configIds: ['cfg-1'],
     });
-    const app = makeApp();
-    const first = await app.request('/v1/test', {
-      method: 'POST',
-      headers: { 'x-portkey-api-key': 'pk_one' },
-    });
-    expect(first.status).toBe(200);
-
-    const second = await app.request('/v1/test', {
-      method: 'POST',
-      headers: { 'x-portkey-api-key': 'pk_two' },
-    });
-    expect(second.status).toBe(200);
-    expect(mockedClient.bootstrap).toHaveBeenCalledTimes(1);
-  });
-
-  async function seedSharedCache(workspaceId: string, version: number) {
-    const shared = createMemorySharedConfigCache();
-    const keyArtifact = keyEntry('key-1', sha('pk_shared'), {
-      defaultRoutingConfigId: 'cfg-1',
-      policies: {
-        rules: [
-          {
-            ruleId: 'r-shared',
-            policyId: 'p-shared',
-            scope: 'key',
-            metric: 'requests',
-            window: 'minute',
-            limit: 5,
-          },
-        ],
-      },
-    });
-    const bundle = bundleFor(workspaceId, {
-      keys: { 'key-1': keyArtifact },
-      routingConfigs: {
-        'cfg-1': { config: { provider: 'openai', apiKey: 'sk-shared' } },
-      },
-      prices: [
-        {
-          provider: 'openai',
-          model: 'gpt-4o',
-          inputCostPerMillion: 1,
-          outputCostPerMillion: 2,
-        },
-      ],
-    });
-    const deployment = signedTestDeployment(workspaceId, version, bundle);
-    const store = createDeploymentStore(shared);
-    await store.set(deploymentKey(workspaceId, version), deployment);
-    await shared.setKeyDirectory(keyArtifact.keyHash, {
-      workspaceId,
-      keyId: keyArtifact.keyId,
-    });
-    await shared.setConfigDirectory('cfg-1', { workspaceId });
-    await shared.setVersion(workspaceId, version);
-    await shared.addWorkspaces([workspaceId]);
-    return shared;
-  }
-
-  it('resolves a cold pod from shared cache without bootstrap', async () => {
-    const shared = await seedSharedCache('ws-shared', 1);
+    mockedClient.fetchDeployment.mockResolvedValueOnce(deployment);
     const app = makeApp(60000, shared);
     const res = await app.request('/v1/test', {
       method: 'POST',
-      headers: { 'x-portkey-api-key': 'pk_shared' },
+      headers: { 'x-portkey-api-key': 'pk_missing_l2' },
     });
     expect(res.status).toBe(200);
-    const body = (await res.json()) as any;
-    expect(body.resolved).toEqual({ provider: 'openai', apiKey: 'sk-shared' });
-    expect(body.policy.workspaceId).toBe('ws-shared');
-    expect(body.policy.rules[0].ruleId).toBe('r-shared');
-    expect(mockedClient.bootstrap).not.toHaveBeenCalled();
-  });
-
-  it('resolves config-id-only cold requests from shared directory', async () => {
-    const shared = await seedSharedCache('ws-shared-cfg', 1);
-    const app = makeApp(60000, shared);
-    const res = await app.request('/v1/test', {
-      method: 'POST',
-      headers: { 'x-portkey-config': 'cfg-1' },
-    });
-    expect(res.status).toBe(200);
-    expect(((await res.json()) as any).resolved).toEqual({
-      provider: 'openai',
-      apiKey: 'sk-shared',
-    });
-    expect(mockedClient.bootstrap).not.toHaveBeenCalled();
-  });
-
-  it('falls back to bootstrap when shared cache is unavailable', async () => {
-    const failing: any = {};
-    for (const method of [
-      'getJson',
-      'setJson',
-      'delete',
-      'addWorkspaces',
-      'removeWorkspace',
-      'listWorkspaces',
-      'setVersion',
-      'getVersion',
-      'deleteVersion',
-      'setKeyDirectory',
-      'getKeyDirectory',
-      'deleteKeyDirectory',
-      'listKeyDirectoryHashes',
-      'setConfigDirectory',
-      'getConfigDirectory',
-      'deleteConfigDirectory',
-      'listConfigDirectoryIds',
-      'deleteWorkspace',
-      'acquireLeader',
-      'publishInvalidation',
-      'close',
-    ]) {
-      failing[method] = jest.fn().mockRejectedValue(new Error('redis down'));
-    }
-    const keyArtifact = keyEntry('key-down', sha('pk_down'), {
-      defaultRoutingConfigId: 'cfg-down',
-    });
-    const bundle = bundleFor('ws-down', {
-      keys: { 'key-down': keyArtifact },
-      routingConfigs: { 'cfg-down': { config: { provider: 'openai' } } },
-    });
-    mockedClient.bootstrap.mockResolvedValueOnce({
-      status: 200,
-      data: bootstrapData('ws-down', 1, bundle, 'key-down'),
-    });
-    const app = makeApp(60000, failing);
-    const res = await app.request('/v1/test', {
-      method: 'POST',
-      headers: { 'x-portkey-api-key': 'pk_down' },
-    });
-    expect(res.status).toBe(200);
-    expect(mockedClient.bootstrap).toHaveBeenCalledTimes(1);
+    expect(mockedClient.fetchDeployment).toHaveBeenCalledWith(
+      ctx,
+      'ws-missing-l2',
+      1
+    );
   });
 
   it('treats a key missing from the current cached version as inactive even with a stale keydir', async () => {
@@ -397,32 +316,28 @@ describe('configResolver (bundle protocol)', () => {
     const oldKey = keyEntry('key-1', sha('pk_removed'), {
       defaultRoutingConfigId: 'cfg-1',
     });
-    const v1Bundle = bundleFor('ws-removed-key', {
-      keys: { 'key-1': oldKey },
-      routingConfigs: { 'cfg-1': { config: { provider: 'openai' } } },
-    });
-    const v2Bundle = bundleFor('ws-removed-key', {
-      keys: {},
-      routingConfigs: { 'cfg-1': { config: { provider: 'openai' } } },
-    });
-    const store = createDeploymentStore(shared);
-    await store.set(
-      deploymentKey('ws-removed-key', 1),
-      signedTestDeployment('ws-removed-key', 1, v1Bundle)
+    await seedSharedDeployment(
+      shared,
+      'ws-removed-key',
+      1,
+      bundleFor('ws-removed-key', {
+        keys: { 'key-1': oldKey },
+        routingConfigs: { 'cfg-1': { config: { provider: 'openai' } } },
+      })
     );
-    await store.set(
-      deploymentKey('ws-removed-key', 2),
-      signedTestDeployment('ws-removed-key', 2, v2Bundle)
+    await seedSharedDeployment(
+      shared,
+      'ws-removed-key',
+      2,
+      bundleFor('ws-removed-key', {
+        keys: {},
+        routingConfigs: { 'cfg-1': { config: { provider: 'openai' } } },
+      })
     );
-    // Simulate a stale directory entry left behind after key removal.
     await shared.setKeyDirectory(oldKey.keyHash, {
       workspaceId: 'ws-removed-key',
       keyId: 'key-1',
     });
-    await shared.setConfigDirectory('cfg-1', { workspaceId: 'ws-removed-key' });
-    await shared.setVersion('ws-removed-key', 2);
-    await shared.addWorkspaces(['ws-removed-key']);
-
     const app = makeApp(60000, shared);
     const res = await app.request('/v1/test', {
       method: 'POST',
@@ -430,6 +345,5 @@ describe('configResolver (bundle protocol)', () => {
     });
     expect(res.status).toBe(401);
     expect(((await res.json()) as any).error).toBe('invalid_api_key');
-    expect(mockedClient.bootstrap).not.toHaveBeenCalled();
   });
 });

@@ -54,7 +54,7 @@ export interface SharedConfigCacheLike {
   ): Promise<ConfigDirectoryEntry | null>;
   deleteConfigDirectory(routingConfigId: string): Promise<void>;
   listConfigDirectoryIds(workspaceId: string): Promise<string[]>;
-  deleteWorkspace(workspaceId: string): Promise<void>;
+  deleteWorkspace(workspaceId: string, leaderToken?: string): Promise<void>;
   acquireLeader(instanceId: string, ttlMs: number): Promise<string | null>;
   applyWorkspaceDirectories(input: WorkspaceDirectoryUpdate): Promise<boolean>;
   publishInvalidation(workspaceId: string, version: number): Promise<void>;
@@ -80,6 +80,34 @@ if not current or string.sub(current, 1, #instanceId + 1) == instanceId .. ':' t
   return token
 end
 return nil
+`;
+
+const DELETE_WORKSPACE_LUA = `
+local prefix = ARGV[1]
+local workspaceId = ARGV[2]
+local leaderToken = ARGV[3]
+if leaderToken ~= '' then
+  local leader = redis.call('GET', prefix .. 'leader')
+  if leader ~= leaderToken then
+    return 0
+  end
+end
+
+local keySetKey = prefix .. 'dir:keys:' .. workspaceId
+local cfgSetKey = prefix .. 'dir:cfgs:' .. workspaceId
+local keyHashes = redis.call('SMEMBERS', keySetKey)
+local configIds = redis.call('SMEMBERS', cfgSetKey)
+for _, hash in ipairs(keyHashes) do
+  redis.call('DEL', prefix .. 'keydir:' .. hash)
+end
+for _, id in ipairs(configIds) do
+  redis.call('DEL', prefix .. 'cfgdir:' .. id)
+end
+redis.call('DEL', keySetKey)
+redis.call('DEL', cfgSetKey)
+redis.call('DEL', prefix .. 'version:' .. workspaceId)
+redis.call('SREM', prefix .. 'workspaces', workspaceId)
+return 1
 `;
 
 const APPLY_DIRECTORY_LUA = `
@@ -291,20 +319,17 @@ export class SharedConfigCache implements SharedConfigCacheLike {
     );
   }
 
-  async deleteWorkspace(workspaceId: string): Promise<void> {
-    const hashes = await this.listKeyDirectoryHashes(workspaceId);
-    const configIds = await this.listConfigDirectoryIds(workspaceId);
-    const delKeys = [
-      ...hashes.map(keys.keyDir),
-      ...configIds.map(keys.cfgDir),
-      keys.workspaceKeyDir(workspaceId),
-      keys.workspaceCfgDir(workspaceId),
-      keys.version(workspaceId),
-    ];
-    const tx = this.client.multi();
-    if (delKeys.length) tx.del(...delKeys);
-    tx.srem(keys.workspaces, workspaceId);
-    await tx.exec();
+  async deleteWorkspace(
+    workspaceId: string,
+    leaderToken?: string
+  ): Promise<void> {
+    await this.client.eval(
+      DELETE_WORKSPACE_LUA,
+      0,
+      PREFIX,
+      workspaceId,
+      leaderToken ?? ''
+    );
   }
 
   async acquireLeader(

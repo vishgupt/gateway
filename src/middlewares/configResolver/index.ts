@@ -100,9 +100,8 @@ export function createConfigResolver(options: ResolverOptions = {}) {
           routingConfigId,
         });
         if (directory) {
-          const hydrated = await syncer.hydrateWorkspaceFromCache(
+          const hydrated = await syncer.hydrateWorkspaceWithFallback(
             directory.workspaceId,
-            undefined,
             ctx
           );
           if (hydrated) {
@@ -114,41 +113,19 @@ export function createConfigResolver(options: ResolverOptions = {}) {
         }
       }
       if (!workspaceId) {
-        const boot = await client.bootstrap(ctx, {
-          apiKey,
-          routingConfigId,
-        });
-        if (boot.status !== 200 || !boot.data) {
-          const status = boot.status === 401 ? 401 : 404;
-          return c.json(
-            {
-              status: 'failure',
-              error: boot.error ?? 'config_resolution_failed',
-            },
-            status as any
-          );
-        }
-        await syncer.seedFromBootstrap(boot.data, keyHash, ctx);
-        workspaceId = boot.data.workspaceId;
-        if (boot.data.keyId) {
-          keyInfo = { workspaceId, keyId: boot.data.keyId };
-        }
-      }
-      if (!workspaceId) {
-        return c.json({ status: 'failure', error: 'workspace_not_found' }, 404);
+        return c.json({ status: 'failure', error: 'config_unavailable' }, 503);
       }
 
       let snapshot = syncer.getSnapshot(workspaceId);
       if (!snapshot) {
-        const hydrated = await syncer.hydrateWorkspaceFromCache(
+        const hydrated = await syncer.hydrateWorkspaceWithFallback(
           workspaceId,
-          undefined,
           ctx
         );
         snapshot = hydrated ? syncer.getSnapshot(workspaceId) : null;
       }
       if (!snapshot) {
-        return c.json({ status: 'failure', error: 'manifest_not_found' }, 503);
+        return c.json({ status: 'failure', error: 'config_unavailable' }, 503);
       }
       const bundle = snapshot.bundle;
 

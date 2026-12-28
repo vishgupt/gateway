@@ -10,10 +10,10 @@ describe('startWorkspacePoller', () => {
       intervalMs: 1000,
     });
     jest.advanceTimersByTime(2500);
-    expect(pollDue).toHaveBeenCalledTimes(2);
+    expect(pollDue).toHaveBeenCalledTimes(3);
     stop();
     jest.advanceTimersByTime(3000);
-    expect(pollDue).toHaveBeenCalledTimes(2);
+    expect(pollDue).toHaveBeenCalledTimes(3);
     jest.useRealTimers();
   });
 });

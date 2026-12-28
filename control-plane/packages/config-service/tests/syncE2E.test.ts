@@ -35,7 +35,7 @@ describe('config sync end-to-end', () => {
     if (pool) await pool.end();
   });
 
-  it('publishes, bootstraps, and reflects provider credential change via deployments', async () => {
+  it('serves active deployment versions and updated content via deployments', async () => {
     if (!DB_URL) return;
     const providers = createProviderRepo(pool);
     const routingConfigs = createRoutingConfigRepo(pool);
@@ -50,7 +50,7 @@ describe('config sync end-to-end', () => {
       slug: 'pc-main',
       config: { provider: '@openai-prod' },
     });
-    const { plaintextKey } = await apiKeys.create(wsId, {
+    await apiKeys.create(wsId, {
       name: 'default',
       default_routing_config_id: config.id,
     });
@@ -62,17 +62,19 @@ describe('config sync end-to-end', () => {
       'x-config-service-token': 'secret',
     };
 
-    const boot = await app.request('/internal/bootstrap', {
-      method: 'POST',
+    const activeList = await app.request('/internal/deployments', {
       headers: authHeaders,
-      body: JSON.stringify({ apiKey: plaintextKey }),
     });
-    expect(boot.status).toBe(200);
-    const bootData = ((await boot.json()) as any).data;
-    expect(bootData.version).toBe(1);
-    expect(
-      bootData.deployment.bundle.routingConfigs[config.id].config.apiKey
-    ).toBe('sk-1');
+    expect(activeList.status).toBe(200);
+    expect(((await activeList.json()) as any).data[wsId]).toBe(1);
+    const firstDeploymentRes = await app.request(
+      `/internal/deployments/${wsId}/1`,
+      { headers: authHeaders }
+    );
+    const firstDeployment = ((await firstDeploymentRes.json()) as any).data;
+    expect(firstDeployment.bundle.routingConfigs[config.id].config.apiKey).toBe(
+      'sk-1'
+    );
 
     // Provider credential rotation -> new deployment + new config artifact.
     await providers.update(wsId, provider.id, {

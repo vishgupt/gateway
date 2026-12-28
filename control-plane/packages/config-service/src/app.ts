@@ -1,6 +1,5 @@
 import { Hono } from 'hono';
 import { syncReportSchema } from '@gateway/control-schema';
-import { resolveBootstrap } from './bootstrap';
 import { getDeployment } from './deploymentReader';
 
 export interface ConfigServiceDeps {
@@ -17,18 +16,18 @@ export function createConfigServiceApp(deps: ConfigServiceDeps): Hono {
 
   app.get('/health', (c) => c.json({ ok: true }));
 
-  app.post('/internal/bootstrap', async (c) => {
+  app.get('/internal/deployments', async (c) => {
     if (!authorized(c)) return c.json({ error: 'unauthorized' }, 401);
-    const body = (await c.req.json().catch(() => ({}))) as any;
-    const result = await resolveBootstrap(
-      {
-        query: (sql, params) => deps.pool.query(sql, params),
-      },
-      { apiKey: body.apiKey, routingConfigId: body.routingConfigId }
+    const res = await deps.pool.query(
+      `SELECT w.id, d.version
+       FROM workspaces w
+       JOIN workspace_deployments d ON d.id = w.active_deployment_id
+       WHERE d.status = 'created'
+       ORDER BY w.id`
     );
-    if (result.status !== 200)
-      return c.json({ error: result.error }, result.status);
-    return c.json({ data: result.data });
+    const data: Record<string, number> = {};
+    for (const row of res.rows) data[row.id] = Number(row.version);
+    return c.json({ data });
   });
 
   app.post('/internal/deployments', async (c) => {

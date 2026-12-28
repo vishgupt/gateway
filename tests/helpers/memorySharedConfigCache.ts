@@ -85,7 +85,8 @@ export function createMemorySharedConfigCache(): SharedConfigCacheLike & {
         .filter(([, entry]) => entry.workspaceId === workspaceId)
         .map(([id]) => id);
     },
-    async deleteWorkspace(workspaceId: string) {
+    async deleteWorkspace(workspaceId: string, leaderToken?: string) {
+      if (leaderToken && cache.leader !== leaderToken) return;
       for (const [hash, entry] of Array.from(keyDirs.entries())) {
         if (entry.workspaceId === workspaceId) keyDirs.delete(hash);
       }

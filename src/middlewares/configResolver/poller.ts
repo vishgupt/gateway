@@ -6,9 +6,11 @@ export function startWorkspacePoller(options: {
   ctx: SyncContext;
   intervalMs: number;
 }): () => void {
-  const timer = setInterval(() => {
+  const tick = () => {
     options.syncer.pollDue(options.ctx).catch(() => {});
-  }, options.intervalMs);
+  };
+  tick();
+  const timer = setInterval(tick, options.intervalMs);
   if (typeof (timer as any).unref === 'function') {
     (timer as any).unref();
   }
