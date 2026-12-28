@@ -51,19 +51,21 @@ export async function recordObservedUsage(
   usage: UsageTotals | null,
   meta: UsageMeta = {}
 ): Promise<void> {
+  if (!usage) return;
   const state = getAuditContext(c);
-  if (state?.usageRecorded) return;
+  if (state?.usageRecorded || (c as any).get('usageObserved')) return;
   const pc = (c as any).get('policyContext');
   const policyMeta = (c as any).get('policyUsageMeta') as UsageMeta | undefined;
   const provider = meta.provider ?? policyMeta?.provider;
   const model = meta.model ?? policyMeta?.model;
   const costUsd = computeUsageCost(pc, provider, model, usage);
 
+  (c as any).set('usageObserved', true);
   if (state) {
     state.usageRecorded = true;
-    state.usageAvailable = Boolean(usage);
-    state.promptTokens = usage?.promptTokens ?? 0;
-    state.completionTokens = usage?.completionTokens ?? 0;
+    state.usageAvailable = true;
+    state.promptTokens = usage.promptTokens;
+    state.completionTokens = usage.completionTokens;
     state.costUsd = costUsd;
   }
 

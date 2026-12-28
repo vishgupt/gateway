@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { createPolicyEnforcer } from '../../../../../src/middlewares/policyEnforcer';
 import { recordObservedUsage } from '../../../../../src/middlewares/audit/usageAccounting';
 import { tapSseUsage } from '../../../../../src/middlewares/policyEnforcer/usage';
+import { createAuditState } from '../../../../../src/middlewares/audit/context';
 
 function makeStore(overrides: any = {}) {
   return {
@@ -143,6 +144,67 @@ describe('policyEnforcer', () => {
     app.post('/v1/test', (c) => c.json({ ok: true }));
     const res = await app.request('/v1/test', { method: 'POST' });
     expect(res.status).toBe(200);
+  });
+
+  it('marks policy allowed when rules exist but store is unavailable', async () => {
+    let state: any;
+    const app = new Hono();
+    app.use('*', async (c, next) => {
+      state = createAuditState(c, () => 1000);
+      (c as any).set('policyContext', {
+        workspaceId: 'ws-1',
+        keyId: 'key-1',
+        rules: [
+          {
+            ruleId: 'r-rpm',
+            policyId: 'p1',
+            scope: 'key',
+            metric: 'requests',
+            window: 'minute',
+            limit: 2,
+          },
+        ],
+        prices: [],
+      });
+      await next();
+    });
+    app.use('/v1/*', createPolicyEnforcer({ getStore: () => null }));
+    app.post('/v1/test', (c) => c.json({ ok: true }));
+    const res = await app.request('/v1/test', { method: 'POST' });
+    expect(res.status).toBe(200);
+    expect(state.policyDecision).toBe('allowed');
+  });
+
+  it('marks policy allowed when a store call throws', async () => {
+    let state: any;
+    const store = makeStore({
+      consumeRequest: jest.fn().mockRejectedValue(new Error('redis down')),
+    });
+    const app = new Hono();
+    app.use('*', async (c, next) => {
+      state = createAuditState(c, () => 1000);
+      (c as any).set('policyContext', {
+        workspaceId: 'ws-1',
+        keyId: 'key-1',
+        rules: [
+          {
+            ruleId: 'r-rpm',
+            policyId: 'p1',
+            scope: 'key',
+            metric: 'requests',
+            window: 'minute',
+            limit: 2,
+          },
+        ],
+        prices: [],
+      });
+      await next();
+    });
+    app.use('/v1/*', createPolicyEnforcer({ getStore: () => store }));
+    app.post('/v1/test', (c) => c.json({ ok: true }));
+    const res = await app.request('/v1/test', { method: 'POST' });
+    expect(res.status).toBe(200);
+    expect(state.policyDecision).toBe('allowed');
   });
 
   it('taps SSE stream and records usage at stream end', async () => {

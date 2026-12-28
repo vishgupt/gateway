@@ -449,21 +449,16 @@ export async function tryPost(
   }
 
   // Request Handler (Including retries, recursion and hooks)
-  const {
-    mappedResponse,
-    mappedResponseJson,
-    retryCount,
-    createdAt,
-    originalResponseJson,
-  } = await recursiveAfterRequestHookHandler(
-    requestContext,
-    fetchOptions,
-    0,
-    hookSpan.id,
-    providerContext,
-    hooksService,
-    logObject
-  );
+  const { mappedResponse, retryCount, createdAt, originalResponseJson } =
+    await recursiveAfterRequestHookHandler(
+      requestContext,
+      fetchOptions,
+      0,
+      hookSpan.id,
+      providerContext,
+      hooksService,
+      logObject
+    );
 
   const { response, originalResponseJson: mappedOriginalResponseJson } =
     await responseService.create({
@@ -1276,15 +1271,6 @@ export async function recursiveAfterRequestHookHandler(
     hookSpanId
   );
 
-  const usageJson = mappedResponseJson ?? originalResponseJson;
-  if (usageJson) {
-    await recordObservedUsage(
-      c,
-      extractUsageFromJson(usageJson),
-      (c as any).get('policyUsageMeta')
-    );
-  }
-
   const arhResponse = await afterRequestHookHandler(
     c,
     mappedResponse,
@@ -1325,6 +1311,18 @@ export async function recursiveAfterRequestHookHandler(
     retrySkipped
   ) {
     lastAttempt = -1; // All retry attempts exhausted without success.
+  }
+
+  const isSuccessfulResponse =
+    arhResponse.status < 400 &&
+    arhResponse.status !== 246 &&
+    arhResponse.headers.get('x-portkey-cache-status') !== 'HIT';
+  if (isSuccessfulResponse) {
+    const usageJson = mappedResponseJson ?? originalResponseJson;
+    const usage = usageJson ? extractUsageFromJson(usageJson) : null;
+    if (usage) {
+      await recordObservedUsage(c, usage, (c as any).get('policyUsageMeta'));
+    }
   }
 
   return {

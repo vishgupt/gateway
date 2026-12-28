@@ -60,8 +60,12 @@ export function createPolicyEnforcer(options: PolicyEnforcerOptions) {
 
   return async (c: Context, next: any) => {
     const pc = (c as any).get('policyContext') as PolicyContext | undefined;
+    if (!pc || !pc.rules || pc.rules.length === 0) {
+      return next();
+    }
     const store = options.getStore();
-    if (!pc || !store || !pc.rules || pc.rules.length === 0) {
+    if (!store) {
+      markAuditPolicy(c, 'allowed');
       return next();
     }
 
@@ -111,6 +115,7 @@ export function createPolicyEnforcer(options: PolicyEnforcerOptions) {
         }
       }
     } catch {
+      markAuditPolicy(c, 'allowed');
       return next();
     }
 
