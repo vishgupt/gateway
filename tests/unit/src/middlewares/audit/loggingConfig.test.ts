@@ -59,4 +59,24 @@ describe('logging pipeline deployment contract', () => {
     expect(clickhouse).toContain('kafka-init:');
     expect(clickhouse).toContain('condition: service_completed_successfully');
   });
+
+  it('configures a shared-file Vector sidecar without Docker socket access', () => {
+    const compose = read('docker-compose.control-plane.yml');
+    expect(compose).not.toContain('/var/run/docker.sock');
+    expect(compose).toContain('data-plane-logs:/var/log/gateway');
+    expect(compose).toContain('data-plane-logs:/var/log/gateway:ro');
+    expect(compose).toContain('AUDIT_LOG_FILE: /var/log/gateway/audit.ndjson');
+    expect(compose).toContain('AUDIT_LOG_MAX_BYTES');
+    expect(compose).toContain('AUDIT_LOG_MAX_FILES');
+    const vectorIndex = compose.indexOf('\n  vector:');
+    const vectorBlock = compose.slice(vectorIndex);
+    expect(vectorBlock).not.toContain("profiles: ['logging']");
+  });
+
+  it('has smoke coverage for shared-file readiness, sidecar metadata and no Docker socket', () => {
+    const script = read('docker/scripts/test-logging-pipeline.sh');
+    expect(script).toContain('test -s /var/log/gateway/audit.ndjson');
+    expect(script).toContain("container = 'data-plane' AND pod = 'data-plane'");
+    expect(script).toContain('/var/run/docker.sock');
+  });
 });

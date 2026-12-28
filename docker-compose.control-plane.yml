@@ -92,8 +92,13 @@ services:
     environment:
       CONFIG_SERVICE_TOKEN: ${CONFIG_SERVICE_TOKEN:-dev-config-service-token}
       MANIFEST_PUBLIC_KEYS: ${MANIFEST_PUBLIC_KEYS}
+      AUDIT_LOG_FILE: /var/log/gateway/audit.ndjson
+      AUDIT_LOG_MAX_BYTES: '104857600'
+      AUDIT_LOG_MAX_FILES: '3'
     ports:
       - '${DATA_PLANE_HOST}:${DATA_PLANE_PORT}:${DATA_PLANE_PORT}'
+    volumes:
+      - data-plane-logs:/var/log/gateway
     depends_on:
       - config-service
       - redis
@@ -155,22 +160,21 @@ services:
 
   vector:
     image: timberio/vector:0.39.0-alpine
-    profiles: ['logging']
     depends_on:
-      kafka:
-        condition: service_healthy
-      kafka-init:
-        condition: service_completed_successfully
+      - data-plane
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-local}
       REGION: ${REGION:-}
+      DATA_PLANE_POD: data-plane
+      DATA_PLANE_CONTAINER: data-plane
     volumes:
       - ./docker/logging/vector/vector.yaml:/etc/vector/vector.yaml:ro
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - data-plane-logs:/var/log/gateway:ro
       - vector-data:/var/lib/vector
     command: ['--config', '/etc/vector/vector.yaml']
 
 volumes:
   postgres-data:
   clickhouse-data:
+  data-plane-logs:
   vector-data:

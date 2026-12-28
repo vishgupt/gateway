@@ -38,6 +38,11 @@ wait_for_count() {
   wait_for "$description" $COMPOSE exec -T clickhouse clickhouse-client --query "$query"
 }
 
+if $COMPOSE config 2>/dev/null | grep -q '/var/run/docker.sock'; then
+  echo "Docker socket must not be mounted" >&2
+  exit 1
+fi
+
 $COMPOSE up -d kafka kafka-init clickhouse vector data-plane
 
 wait_for "ClickHouse" $COMPOSE exec -T clickhouse clickhouse-client --query "SELECT 1"
@@ -73,8 +78,12 @@ DP_REQUEST_ID="smoke-dp-${RUN_ID}"
 echo "Exercising data-plane -> Vector -> Kafka -> ClickHouse with request ${DP_REQUEST_ID}..."
 wait_for "data-plane audited rejection request" $COMPOSE exec -T data-plane node -e \
   "fetch('http://127.0.0.1:8787/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json','x-portkey-config':'{}','x-request-id':'${DP_REQUEST_ID}'},body:'{}'}).then(r=>process.exit(r.status===400?0:1)).catch(()=>process.exit(1))"
+wait_for "data-plane audit log file" $COMPOSE exec -T data-plane \
+  test -s /var/log/gateway/audit.ndjson
 wait_for_count "data-plane audit row in ClickHouse" \
   "SELECT throwIf(count() = 0, 'data-plane audit event missing') FROM gateway_audit.api_requests WHERE request_id = '${DP_REQUEST_ID}' AND outcome = 'config_rejected' AND error_code = 'config_header_not_supported'"
+wait_for_count "audit row has sidecar file metadata" \
+  "SELECT throwIf(count() = 0, 'sidecar metadata missing') FROM gateway_audit.api_requests WHERE request_id = '${DP_REQUEST_ID}' AND container = 'data-plane' AND pod = 'data-plane'"
 
 AUDIT_EVENT_ID="smoke-audit-${RUN_ID}"
 echo "Publishing audit smoke event ${AUDIT_EVENT_ID}..."

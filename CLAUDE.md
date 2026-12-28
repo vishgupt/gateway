@@ -47,7 +47,7 @@ This is the **Portkey AI Gateway** - a fast, reliable AI gateway that routes req
 - `requestValidator` - Validates incoming requests
 - `hooks` - Pre/post request hooks
 - `memoryCache` - Response caching
-- `audit` - Emits canonical `/v1/*` audit/debug NDJSON events through the bounded stdout emitter
+- `audit` - Emits canonical `/v1/*` audit/debug NDJSON events through a bounded emitter (rotating file when `AUDIT_LOG_FILE` is set, stdout otherwise)
 - `adminAuth` - Node-only local UI session auth for `/public/*` login endpoints
 - `portkey` - Core Portkey-specific middleware for routing, guardrails, etc.
 
@@ -90,6 +90,6 @@ Tests are organized by component:
 
 The gateway uses `conf.json` for runtime configuration. Sample config available in `conf_sample.json`.
 
-For local UI hardening, set `admin_token` in `conf.json`. The `/public` UI uses this token to establish an in-memory admin session. API audit/debug events are emitted as NDJSON to stdout and consumed by the optional logging pipeline (see `docs/superpowers/specs/2026-12-27-unified-api-logging-design.md`); the old UI log stream has been removed.
+For local UI hardening, set `admin_token` in `conf.json`. The `/public` UI uses this token to establish an in-memory admin session. API audit/debug events are emitted as NDJSON, written to the shared `data-plane-logs` volume at `/var/log/gateway/audit.ndjson` in Compose, and consumed by the always-on Vector sidecar read-only (no Docker socket). Kafka and ClickHouse remain behind the optional `logging` profile (see `docs/superpowers/specs/2026-12-27-unified-api-logging-design.md`); the old UI log stream has been removed.
 
 Key environment variables and configuration handled through Hono's adapter system for multi-environment deployment.
