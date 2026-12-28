@@ -28,7 +28,6 @@ export interface DeploymentSummary {
   note: string | null;
   error: string | null;
   createdAt: string;
-  activatedAt: string | null;
   syncApplied: number;
   syncFailed: number;
 }
@@ -45,7 +44,6 @@ function toSummary(row: any): DeploymentSummary {
     note: row.note ?? null,
     error: row.error ?? null,
     createdAt: row.created_at,
-    activatedAt: row.activated_at ?? null,
     syncApplied: Number(row.applied_count ?? 0),
     syncFailed: Number(row.failed_count ?? 0),
   };
@@ -144,7 +142,7 @@ export async function listDeployments(
   const res = await pool.query(
     `SELECT d.id, d.version, d.status, d.draft_revision,
             d.org_draft_revision, d.global_draft_revision, d.note, d.error,
-            d.created_at, d.activated_at,
+            d.created_at,
             (d.id = w.active_deployment_id) AS is_active,
             (SELECT COUNT(*)::int FROM deployment_sync_acks a
              WHERE a.workspace_id = d.workspace_id AND a.version = d.version
@@ -177,7 +175,7 @@ export async function getDeploymentStatus(
             g.draft_revision AS global_current_draft_revision,
             d.id, d.version, d.status, d.draft_revision,
             d.org_draft_revision, d.global_draft_revision, d.note, d.error,
-            d.created_at, d.activated_at,
+            d.created_at,
             (d.id = w.active_deployment_id) AS is_active,
             (SELECT COUNT(*)::int FROM deployment_sync_acks a
              WHERE a.workspace_id = d.workspace_id AND a.version = d.version
@@ -529,7 +527,7 @@ async function activatePendingDeployment(
 
       const updated = await client.query(
         `UPDATE workspace_deployments
-         SET status = 'created', activated_at = now(), error = NULL
+         SET status = 'created', error = NULL
          WHERE id = $2 AND workspace_id = $1 AND status = 'pending'
          RETURNING *`,
         [workspaceId, deploymentId]
@@ -761,7 +759,7 @@ export async function deployWorkspace(
       };
     }
 
-    if (row?.activated_at || row?.status === 'created') {
+    if (row?.status === 'created') {
       const isCurrentActive = row.active_deployment_id === row.id;
       return {
         ok: true,

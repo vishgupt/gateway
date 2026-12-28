@@ -15,7 +15,6 @@ const deployCtx: any = {
       note: 'first',
       error: null,
       createdAt: new Date().toISOString(),
-      activatedAt: new Date().toISOString(),
     },
     draftRevision: 5,
     pendingChanges: true,
@@ -30,7 +29,6 @@ const deployCtx: any = {
       note: 'first',
       error: null,
       createdAt: new Date().toISOString(),
-      activatedAt: new Date().toISOString(),
     },
   ],
   loading: false,
@@ -76,7 +74,6 @@ describe('DeploymentsPage', () => {
         note: 'stuck',
         error: null,
         createdAt: new Date().toISOString(),
-        activatedAt: null,
       },
     ];
     render(<DeploymentsPage />);

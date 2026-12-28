@@ -116,7 +116,6 @@ export function DeploymentsPage() {
                   <Th>Note</Th>
                   <Th>Draft rev</Th>
                   <Th>Created</Th>
-                  <Th>Activated</Th>
                   <Th>Actions</Th>
                 </tr>
               </TableHead>
@@ -154,11 +153,6 @@ export function DeploymentsPage() {
                     </Td>
                     <Td className="text-xs text-slate-500">
                       {new Date(d.createdAt).toLocaleString()}
-                    </Td>
-                    <Td className="text-xs text-slate-500">
-                      {d.activatedAt
-                        ? new Date(d.activatedAt).toLocaleString()
-                        : '—'}
                     </Td>
                     <Td>
                       {d.status === 'pending' ? (

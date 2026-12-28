@@ -43,7 +43,6 @@ export interface DeploymentSummary {
   note: string | null;
   error: string | null;
   createdAt: string;
-  activatedAt: string | null;
   syncApplied: number;
   syncFailed: number;
 }

@@ -709,7 +709,7 @@ describe('workspace deployments', () => {
     }
 
     const row = await pool.query(
-      `SELECT d.id, d.version, d.status, d.error, d.activated_at,
+      `SELECT d.id, d.version, d.status, d.error,
               w.active_deployment_id
        FROM workspace_deployments d
        JOIN workspaces w ON w.id = d.workspace_id
@@ -719,7 +719,6 @@ describe('workspace deployments', () => {
     expect(row.rows).toHaveLength(1);
     expect(row.rows[0].status).toBe('created');
     expect(row.rows[0].error).toBeNull();
-    expect(row.rows[0].activated_at).not.toBeNull();
     expect(row.rows[0].active_deployment_id).toBe(row.rows[0].id);
 
     const replay = await deployWorkspace({ pool }, workspaceId, {

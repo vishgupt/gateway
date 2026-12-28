@@ -95,7 +95,6 @@ CREATE TABLE workspace_deployments (
   manifest_signature TEXT,
   manifest_key_id TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  activated_at TIMESTAMPTZ,
   UNIQUE (workspace_id, version)
 );
 
