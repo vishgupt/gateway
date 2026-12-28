@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { createPolicyEnforcer } from '../../../../../src/middlewares/policyEnforcer';
 import { recordObservedUsage } from '../../../../../src/middlewares/audit/usageAccounting';
-import { tapSseUsage } from '../../../../../src/middlewares/policyEnforcer/usage';
+import { createAuditMiddleware } from '../../../../../src/middlewares/audit';
 import { createAuditState } from '../../../../../src/middlewares/audit/context';
 
 function makeStore(overrides: any = {}) {
@@ -229,30 +229,25 @@ describe('policyEnforcer', () => {
       (c as any).set('policyUsageMeta', { provider: 'openai', model: 'm' });
       await next();
     });
+    app.use(
+      '/v1/*',
+      createAuditMiddleware({
+        emitter: {
+          emit: () => {},
+          flush: async () => {},
+          close: async () => {},
+          getMetrics: () => ({
+            enqueued: 0,
+            written: 0,
+            droppedDebug: 0,
+            droppedAudit: 0,
+            serializationErrors: 0,
+            queueDepth: 0,
+          }),
+        },
+      })
+    );
     app.use('/v1/*', createPolicyEnforcer({ getStore: () => store }));
-    app.use('/v1/*', async (c, next) => {
-      await next();
-      if (
-        (c.res.headers.get('content-type') ?? '').includes(
-          'text/event-stream'
-        ) &&
-        c.res.body
-      ) {
-        const meta = (c as any).get('policyUsageMeta');
-        const tapped = tapSseUsage(
-          c.res.body,
-          (usage) => {
-            void recordObservedUsage(c, usage, meta).catch(() => {});
-          },
-          () => {}
-        );
-        c.res = new Response(tapped, {
-          status: c.res.status,
-          statusText: c.res.statusText,
-          headers: c.res.headers,
-        });
-      }
-    });
     app.post('/v1/stream', () => {
       const encoder = new TextEncoder();
       const body = new ReadableStream<Uint8Array>({
