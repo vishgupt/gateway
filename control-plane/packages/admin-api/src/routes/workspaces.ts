@@ -2,15 +2,11 @@ import { Hono } from 'hono';
 import {
   workspaceCreateSchema,
   workspaceUpdateSchema,
-  DeploymentStore,
 } from '@gateway/control-schema';
 import type { WorkspaceRepo } from '../repositories/workspaces';
 import type { AdminEnv } from '../auth';
 
-export function workspaceRoutes(
-  repo: WorkspaceRepo,
-  store?: DeploymentStore
-): Hono<AdminEnv> {
+export function workspaceRoutes(repo: WorkspaceRepo): Hono<AdminEnv> {
   const app = new Hono<AdminEnv>();
 
   app.get('/', async (c) => {
@@ -45,7 +41,7 @@ export function workspaceRoutes(
   });
 
   app.delete('/:id', async (c) => {
-    const ok = await repo.remove(c.req.param('id'), store);
+    const ok = await repo.remove(c.req.param('id'));
     if (!ok) return c.json({ error: 'not_found' }, 404);
     return c.json({ data: { deleted: true } });
   });

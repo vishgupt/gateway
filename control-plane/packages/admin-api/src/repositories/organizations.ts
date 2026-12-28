@@ -1,4 +1,3 @@
-import { DeploymentStore } from '@gateway/control-schema';
 import { deleteOrganizationWithCleanup } from './cleanup';
 
 export interface OrganizationRecord {
@@ -130,8 +129,8 @@ export function createOrganizationRepo(pool: {
       };
     },
 
-    async remove(id: string, store?: DeploymentStore): Promise<boolean> {
-      return deleteOrganizationWithCleanup(pool, store, id);
+    async remove(id: string): Promise<boolean> {
+      return deleteOrganizationWithCleanup(pool, id);
     },
   };
 }

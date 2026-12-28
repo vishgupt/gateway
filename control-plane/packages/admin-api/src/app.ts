@@ -14,7 +14,6 @@ import { createModelPriceRepo } from './repositories/modelPrices';
 import { modelPriceRoutes } from './routes/modelPrices';
 import { createWorkspaceRepo } from './repositories/workspaces';
 import { gatewaySettingsRoutes } from './routes/gatewaySettings';
-import { DeploymentStore } from '@gateway/control-schema';
 import { loginHandler, meHandler, switchHandler } from './routes/auth';
 import { mountUi } from './uiStatic';
 import { createOrganizationRepo } from './repositories/organizations';
@@ -27,7 +26,6 @@ export interface AdminAppDeps {
     query: (...args: any[]) => Promise<any>;
     connect?: (...args: any[]) => Promise<any>;
   };
-  store?: DeploymentStore;
 }
 
 export function createAdminApp(deps: AdminAppDeps): Hono<AdminEnv> {
@@ -52,7 +50,7 @@ export function createAdminApp(deps: AdminAppDeps): Hono<AdminEnv> {
   );
   app.route(
     '/v1/admin/deployments',
-    deploymentRoutes({ pool: deps.pool as any, store: deps.store })
+    deploymentRoutes({ pool: deps.pool as any })
   );
   app.route('/v1/admin/api-keys', apiKeyRoutes(createApiKeyRepo(deps.pool)));
   app.route('/v1/admin/policies', policyRoutes(createPolicyRepo(deps.pool)));
@@ -63,15 +61,11 @@ export function createAdminApp(deps: AdminAppDeps): Hono<AdminEnv> {
   app.route('/v1/admin/gateway-settings', gatewaySettingsRoutes(workspaces));
   app.route(
     '/v1/admin/organizations',
-    organizationRoutes(
-      createOrganizationRepo(deps.pool),
-      deps.store,
-      workspaces
-    )
+    organizationRoutes(createOrganizationRepo(deps.pool), workspaces)
   );
   app.route(
     '/v1/admin/workspaces',
-    workspaceRoutes(createWorkspaceRepo(deps.pool), deps.store)
+    workspaceRoutes(createWorkspaceRepo(deps.pool))
   );
 
   app.notFound((c) => c.json({ error: 'not_found' }, 404));

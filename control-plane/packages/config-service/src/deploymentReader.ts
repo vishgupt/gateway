@@ -1,11 +1,8 @@
 import {
-  DeploymentStore,
   MANIFEST_PROTOCOL_VERSION,
   SignedDeployment,
   WorkspaceManifest,
   bundleSha256,
-  compileDeploymentBundleFromSnapshot,
-  deploymentBundleRedisKey,
 } from '@gateway/control-schema';
 
 type Query = (sql: string, params?: any[]) => Promise<{ rows: any[] }>;
@@ -37,45 +34,29 @@ function isValidSignedDeployment(
   return true;
 }
 
-export async function getDeploymentWithFallback(
-  store: DeploymentStore | undefined,
+export async function getDeployment(
   query: Query,
   workspaceId: string,
   version: number
 ): Promise<SignedDeployment | null> {
-  if (store) {
-    try {
-      const cached = await store.getDeployment(workspaceId, version);
-      if (cached) {
-        if (isValidSignedDeployment(cached, workspaceId, version)) {
-          return cached;
-        }
-        await store
-          .delete(deploymentBundleRedisKey(workspaceId, version))
-          .catch(() => {});
-      }
-    } catch {
-      // cache is optional; fall through to the deployment row
-    }
-  }
   const res = await query(
-    `SELECT manifest, bundle, source_snapshot,
-            manifest_key_id, manifest_signature
+    `SELECT manifest, bundle, manifest_key_id, manifest_signature
      FROM workspace_deployments
      WHERE workspace_id = $1 AND version = $2
        AND status = 'created'`,
     [workspaceId, version]
   );
   const row = res.rows[0];
-  if (!row?.manifest || !row.manifest_key_id || !row.manifest_signature) {
+  if (
+    !row?.manifest ||
+    !row?.bundle ||
+    !row.manifest_key_id ||
+    !row.manifest_signature
+  ) {
     return null;
   }
   const manifest = row.manifest as WorkspaceManifest;
-  let bundle = row.bundle;
-  if (!bundle && row.source_snapshot) {
-    bundle = await compileDeploymentBundleFromSnapshot(row.source_snapshot);
-  }
-  if (!bundle) return null;
+  const bundle = row.bundle;
   if (
     bundle.workspaceId !== workspaceId ||
     bundleSha256(bundle) !== manifest.bundleSha256
@@ -93,13 +74,6 @@ export async function getDeploymentWithFallback(
   };
   if (!isValidSignedDeployment(signed, workspaceId, version)) {
     throw new Error('deployment_invalid');
-  }
-  if (store) {
-    try {
-      await store.putDeployment(workspaceId, version, signed);
-    } catch {
-      // best effort cache populate
-    }
   }
   return signed;
 }

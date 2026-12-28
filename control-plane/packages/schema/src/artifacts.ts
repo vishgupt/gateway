@@ -52,14 +52,3 @@ export interface WorkspaceManifest {
   version: number;
   bundleSha256: string;
 }
-
-export function deploymentBundleRedisKey(
-  workspaceId: string,
-  version: number
-): string {
-  return `deployment:${workspaceId}:${version}`;
-}
-
-export function deploymentRedisKey(workspaceId: string): string {
-  return `deployment:${workspaceId}`;
-}

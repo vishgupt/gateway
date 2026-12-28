@@ -1,8 +1,6 @@
 import { createHash } from 'crypto';
 import {
   DeploymentBundle,
-  DeploymentStore,
-  SignedDeployment,
   WorkspaceManifest,
   WorkspaceSnapshot,
   bundleSha256,
@@ -17,7 +15,6 @@ export interface DeploymentDeps {
     query: (...args: any[]) => Promise<any>;
     connect: () => Promise<any>;
   };
-  store?: DeploymentStore;
 }
 
 export interface DeploymentSummary {
@@ -694,7 +691,6 @@ export async function deployWorkspace(
   }
 
   const { deploymentId, version, snapshot } = phase1;
-  let signedDeployment: SignedDeployment | null = null;
 
   try {
     const bundle: DeploymentBundle =
@@ -706,11 +702,6 @@ export async function deployWorkspace(
       bundleSha256: bundleSha256(bundle),
     };
     const signature = signManifest(manifest, signing);
-    signedDeployment = {
-      manifest,
-      bundle,
-      signature,
-    };
     const hash = manifestSha256(manifest);
     await deps.pool.query(
       `UPDATE workspace_deployments
@@ -737,14 +728,6 @@ export async function deployWorkspace(
     );
     if (!activation.ok) {
       return activation;
-    }
-    if (deps.store) {
-      try {
-        await deps.store.putDeployment(workspaceId, version, signedDeployment);
-        await deps.store.setDeploymentVersion(workspaceId, version);
-      } catch (err) {
-        console.error('post-commit deployment cache error', err);
-      }
     }
     return { ok: true, deployment: toSummary(activation.row) };
   } catch (err: any) {
@@ -780,25 +763,6 @@ export async function deployWorkspace(
 
     if (row?.activated_at || row?.status === 'created') {
       const isCurrentActive = row.active_deployment_id === row.id;
-      if (deps.store) {
-        try {
-          if (signedDeployment) {
-            await deps.store.putDeployment(
-              workspaceId,
-              Number(row.version),
-              signedDeployment
-            );
-          }
-          if (isCurrentActive) {
-            await deps.store.setDeploymentVersion(
-              workspaceId,
-              Number(row.version)
-            );
-          }
-        } catch (cacheErr) {
-          console.error('post-commit deployment cache error', cacheErr);
-        }
-      }
       return {
         ok: true,
         deployment: toSummary({ ...row, is_active: isCurrentActive }),

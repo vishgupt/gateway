@@ -3,7 +3,6 @@ import {
   organizationCreateSchema,
   organizationUpdateSchema,
   gatewaySettingsSchema,
-  DeploymentStore,
 } from '@gateway/control-schema';
 import type { OrganizationRepo } from '../repositories/organizations';
 import type { WorkspaceRepo } from '../repositories/workspaces';
@@ -11,7 +10,6 @@ import type { AdminEnv } from '../auth';
 
 export function organizationRoutes(
   repo: OrganizationRepo,
-  store?: DeploymentStore,
   workspaces?: WorkspaceRepo
 ): Hono<AdminEnv> {
   const app = new Hono<AdminEnv>();
@@ -73,7 +71,7 @@ export function organizationRoutes(
   });
 
   app.delete('/:id', async (c) => {
-    const ok = await repo.remove(c.req.param('id'), store);
+    const ok = await repo.remove(c.req.param('id'));
     if (!ok) return c.json({ error: 'not_found' }, 404);
     return c.json({ data: { deleted: true } });
   });

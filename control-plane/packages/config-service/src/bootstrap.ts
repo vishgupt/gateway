@@ -1,14 +1,9 @@
 import { createHash } from 'crypto';
-import {
-  DeploymentStore,
-  SignedDeployment,
-  WorkspaceManifest,
-} from '@gateway/control-schema';
-import { getDeploymentWithFallback } from './deploymentFallback';
+import { SignedDeployment } from '@gateway/control-schema';
+import { getDeployment } from './deploymentReader';
 
 export interface BootstrapDeps {
   query: (sql: string, params?: any[]) => Promise<{ rows: any[] }>;
-  store?: DeploymentStore;
 }
 
 export interface BootstrapInput {
@@ -93,12 +88,7 @@ export async function resolveBootstrap(
     version = Number(res.rows[0].version);
   }
 
-  const deployment = await getDeploymentWithFallback(
-    deps.store,
-    deps.query,
-    workspaceId,
-    version
-  );
+  const deployment = await getDeployment(deps.query, workspaceId, version);
   if (!deployment) return { status: 404, error: 'manifest_not_found' };
   const bundle = deployment.bundle;
   if (keyId && !bundle.keys[keyId]) {

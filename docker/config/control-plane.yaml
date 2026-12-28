@@ -15,10 +15,6 @@ postgres:
   port: 5432
   database: gateway
   url: postgres://postgres:postgres@postgres:5432/gateway
-redis:
-  host: redis
-  port: 6379
-  url: redis://redis:6379
 manifestSigning:
   keyId: cp-dev-1
   privateKeyEnv: MANIFEST_SIGNING_PRIVATE_KEY

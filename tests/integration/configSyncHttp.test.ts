@@ -1,9 +1,5 @@
 import { Pool } from 'pg';
 import { Hono } from 'hono';
-import {
-  createDeploymentStore,
-  createMemoryKeyValue,
-} from '@gateway/control-schema';
 import { createConfigResolver } from '../../src/middlewares/configResolver';
 import { createConfigServiceApp } from '../../control-plane/packages/config-service/src/app';
 import { createProviderRepo } from '../../control-plane/packages/admin-api/src/repositories/providers';
@@ -50,7 +46,6 @@ describe('config sync over HTTP', () => {
 
   it('polls deployments and serves updated compiled config through the real config service', async () => {
     if (!DB_URL) return;
-    const store = createDeploymentStore(createMemoryKeyValue());
     const providers = createProviderRepo(pool);
     const routingConfigs = createRoutingConfigRepo(pool);
     const apiKeys = createApiKeyRepo(pool);
@@ -68,11 +63,10 @@ describe('config sync over HTTP', () => {
       name: 'default',
       default_routing_config_id: config.id,
     });
-    expect((await deployWorkspace({ pool, store }, wsId)).ok).toBe(true);
+    expect((await deployWorkspace({ pool }, wsId)).ok).toBe(true);
 
     const configServiceApp = createConfigServiceApp({
       pool,
-      store,
       token: 'tok',
     });
 
@@ -110,7 +104,7 @@ describe('config sync over HTTP', () => {
     await providers.update(wsId, provider.id, {
       credentials: { api_key: 'sk-2' },
     });
-    expect((await deployWorkspace({ pool, store }, wsId)).ok).toBe(true);
+    expect((await deployWorkspace({ pool }, wsId)).ok).toBe(true);
     await resolver.syncer.pollDue({
       baseUrl: 'http://cs.local',
       token: 'tok',

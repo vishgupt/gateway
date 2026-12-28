@@ -1,7 +1,3 @@
-import {
-  createDeploymentStore,
-  createMemoryKeyValue,
-} from '@gateway/control-schema';
 import { resolveBootstrap } from '../src/bootstrap';
 import { createHash } from 'crypto';
 import {
@@ -11,9 +7,17 @@ import {
 
 const hash = (k: string) => createHash('sha256').update(k).digest('hex');
 
+function deploymentRow(deployment: any) {
+  return {
+    manifest: deployment.manifest,
+    bundle: deployment.bundle,
+    manifest_key_id: deployment.signature.keyId,
+    manifest_signature: deployment.signature.value,
+  };
+}
+
 describe('resolveBootstrap', () => {
   it('returns the signed deployment bundle from the active deployment', async () => {
-    const store = createDeploymentStore(createMemoryKeyValue());
     const bundle = testBundle({
       workspaceId: 'ws-1',
       routingConfigs: {
@@ -32,7 +36,6 @@ describe('resolveBootstrap', () => {
       },
     });
     const deployment = signedTestDeployment('ws-1', 2, bundle);
-    await store.putDeployment('ws-1', 2, deployment);
 
     const query = async (sql: string, params?: any[]) => {
       if (sql.includes('FROM active_api_keys')) {
@@ -49,10 +52,13 @@ describe('resolveBootstrap', () => {
           ],
         };
       }
+      if (sql.includes('FROM workspace_deployments')) {
+        return { rows: [deploymentRow(deployment)] };
+      }
       return { rows: [] };
     };
 
-    const out = await resolveBootstrap({ query, store }, { apiKey: 'pk_test' });
+    const out = await resolveBootstrap({ query }, { apiKey: 'pk_test' });
     expect(out.status).toBe(200);
     if (out.status === 200) {
       expect(out.data.workspaceId).toBe('ws-1');
@@ -67,16 +73,14 @@ describe('resolveBootstrap', () => {
   });
 
   it('rejects unknown api key', async () => {
-    const store = createDeploymentStore(createMemoryKeyValue());
     const out = await resolveBootstrap(
-      { query: async () => ({ rows: [] }), store },
+      { query: async () => ({ rows: [] }) },
       { apiKey: 'pk_bad' }
     );
     expect(out.status).toBe(401);
   });
 
   it('returns prices from routing-config bootstrap', async () => {
-    const store = createDeploymentStore(createMemoryKeyValue());
     const bundle = testBundle({
       workspaceId: 'ws-1',
       routingConfigs: { 'cfg-1': { config: {} } },
@@ -90,17 +94,16 @@ describe('resolveBootstrap', () => {
       ],
     });
     const deployment = signedTestDeployment('ws-1', 3, bundle);
-    await store.putDeployment('ws-1', 3, deployment);
     const query = async (sql: string) => {
       if (sql.includes('FROM active_routing_configs')) {
         return { rows: [{ workspace_id: 'ws-1', version: 3 }] };
       }
+      if (sql.includes('FROM workspace_deployments')) {
+        return { rows: [deploymentRow(deployment)] };
+      }
       return { rows: [] };
     };
-    const out = await resolveBootstrap(
-      { query, store },
-      { routingConfigId: 'cfg-1' }
-    );
+    const out = await resolveBootstrap({ query }, { routingConfigId: 'cfg-1' });
     expect(out.status).toBe(200);
     if (out.status === 200) {
       expect(out.data.deployment.bundle.prices[0].model).toBe('gpt-4o');

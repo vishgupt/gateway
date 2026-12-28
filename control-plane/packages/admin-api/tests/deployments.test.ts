@@ -1,8 +1,4 @@
 import { Pool } from 'pg';
-import {
-  createDeploymentStore,
-  createMemoryKeyValue,
-} from '@gateway/control-schema';
 import { createAdminApp } from '../src/app';
 import { deployWorkspace } from '../src/deployments';
 import { createProviderRepo } from '../src/repositories/providers';
@@ -17,11 +13,30 @@ const DB_URL = process.env.TEST_DATABASE_URL;
 
 describe('workspace deployments', () => {
   let pool: Pool;
-  let store: ReturnType<typeof createDeploymentStore>;
   let app: ReturnType<typeof createAdminApp>;
   let token: string;
   let wsId: string;
   let orgId: string;
+
+  async function getStoredDeployment(workspaceId: string, version: number) {
+    const res = await pool.query(
+      `SELECT bundle, manifest, manifest_signature, manifest_key_id
+       FROM workspace_deployments
+       WHERE workspace_id = $1 AND version = $2`,
+      [workspaceId, version]
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    return {
+      bundle: row.bundle,
+      manifest: row.manifest,
+      signature: {
+        alg: 'ed25519' as const,
+        keyId: row.manifest_key_id,
+        value: row.manifest_signature,
+      },
+    };
+  }
 
   beforeAll(async () => {
     process.env.ADMIN_JWT_SECRET = 'test-secret';
@@ -29,7 +44,6 @@ describe('workspace deployments', () => {
     setupTestSigningEnv();
     if (!DB_URL) return;
     pool = new Pool({ connectionString: DB_URL });
-    store = createDeploymentStore(createMemoryKeyValue());
     const client = await createTestDb();
     await truncateAll(client);
     const org = await client.query(
@@ -42,7 +56,7 @@ describe('workspace deployments', () => {
     );
     wsId = ws.rows[0].id;
     await client.end();
-    app = createAdminApp({ pool, store });
+    app = createAdminApp({ pool });
     token = await signAdminToken({
       orgId: org.rows[0].id,
       workspaceId: wsId,
@@ -218,7 +232,7 @@ describe('workspace deployments', () => {
     expect(d1.status).toBe('created');
     expect(d1.isActive).toBe(true);
 
-    const deployment = await store.getDeployment(wsId, 1);
+    const deployment = await getStoredDeployment(wsId, 1);
     expect(deployment).not.toBeNull();
     expect(deployment?.signature.keyId).toBe('test-key');
     expect(deployment?.manifest.protocolVersion).toBe(2);
@@ -360,7 +374,7 @@ describe('workspace deployments', () => {
     });
     expect(deploy3.status).toBe(201);
     expect((await json(deploy3)).version).toBe(3);
-    const deployment3 = await store.getDeployment(wsId, 3);
+    const deployment3 = await getStoredDeployment(wsId, 3);
     expect(deployment3!.bundle.gatewaySettings.gatewaySettings).toMatchObject({
       gateway_lockout: true,
       debug_log: true,
@@ -436,7 +450,6 @@ describe('workspace deployments', () => {
       default_routing_config_id: cfg.id,
     });
 
-    const baseStore = createDeploymentStore(createMemoryKeyValue());
     let releaseFirst: () => void = () => {};
     const firstGate = new Promise<void>((resolve) => {
       releaseFirst = resolve;
@@ -458,15 +471,9 @@ describe('workspace deployments', () => {
         return client;
       },
     };
-    const firstDeploy = deployWorkspace(
-      { pool: gatedPool, store: baseStore },
-      workspaceId
-    );
+    const firstDeploy = deployWorkspace({ pool: gatedPool }, workspaceId);
     await firstStarted;
-    const second = await deployWorkspace(
-      { pool, store: baseStore },
-      workspaceId
-    );
+    const second = await deployWorkspace({ pool }, workspaceId);
     expect(second.ok).toBe(true);
     if (second.ok) expect(second.deployment.version).toBe(2);
 
@@ -595,7 +602,6 @@ describe('workspace deployments', () => {
       default_routing_config_id: cfg.id,
     });
 
-    const baseStore = createDeploymentStore(createMemoryKeyValue());
     let releaseFirst: () => void = () => {};
     const firstGate = new Promise<void>((resolve) => {
       releaseFirst = resolve;
@@ -619,31 +625,22 @@ describe('workspace deployments', () => {
     };
     const input = { idempotencyKey: 'same-key', note: 'concurrent' };
     const firstDeploy = deployWorkspace(
-      { pool: gatedPool, store: baseStore },
+      { pool: gatedPool },
       workspaceId,
       input
     );
     await firstStarted;
-    const replayPending = await deployWorkspace(
-      { pool, store: baseStore },
-      workspaceId,
-      input
-    );
+    const replayPending = await deployWorkspace({ pool }, workspaceId, input);
     expect(replayPending.ok).toBe(true);
     if (replayPending.ok) {
       expect(replayPending.replayed).toBe(true);
       expect(replayPending.inProgress).toBe(true);
       expect(replayPending.deployment.version).toBe(1);
     }
-    expect(await baseStore.getDeployment(workspaceId, 1)).toBeNull();
     releaseFirst();
     const first = await firstDeploy;
     expect(first.ok).toBe(true);
-    const replayFinal = await deployWorkspace(
-      { pool, store: baseStore },
-      workspaceId,
-      input
-    );
+    const replayFinal = await deployWorkspace({ pool }, workspaceId, input);
     expect(replayFinal.ok).toBe(true);
     if (replayFinal.ok) {
       expect(replayFinal.replayed).toBe(true);
@@ -701,12 +698,9 @@ describe('workspace deployments', () => {
         return client;
       },
     };
-    const baseStore = createDeploymentStore(createMemoryKeyValue());
-    const result = await deployWorkspace(
-      { pool: flakyPool, store: baseStore },
-      workspaceId,
-      { idempotencyKey: 'ambiguous-key' }
-    );
+    const result = await deployWorkspace({ pool: flakyPool }, workspaceId, {
+      idempotencyKey: 'ambiguous-key',
+    });
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.deployment.version).toBe(1);
@@ -727,13 +721,10 @@ describe('workspace deployments', () => {
     expect(row.rows[0].error).toBeNull();
     expect(row.rows[0].activated_at).not.toBeNull();
     expect(row.rows[0].active_deployment_id).toBe(row.rows[0].id);
-    expect(await baseStore.getDeploymentVersion(workspaceId)).toBe(1);
 
-    const replay = await deployWorkspace(
-      { pool, store: baseStore },
-      workspaceId,
-      { idempotencyKey: 'ambiguous-key' }
-    );
+    const replay = await deployWorkspace({ pool }, workspaceId, {
+      idempotencyKey: 'ambiguous-key',
+    });
     expect(replay.ok).toBe(true);
     if (replay.ok) expect(replay.deployment.version).toBe(1);
   });
@@ -765,7 +756,6 @@ describe('workspace deployments', () => {
       workspaceId,
       role: 'org_admin',
     });
-    const baseStore = createDeploymentStore(createMemoryKeyValue());
     let releaseFirst: () => void = () => {};
     const gate = new Promise<void>((resolve) => {
       releaseFirst = resolve;
@@ -787,11 +777,9 @@ describe('workspace deployments', () => {
         return client;
       },
     };
-    const pendingDeploy = deployWorkspace(
-      { pool: gatedPool, store: baseStore },
-      workspaceId,
-      { idempotencyKey: 'stuck-key' }
-    );
+    const pendingDeploy = deployWorkspace({ pool: gatedPool }, workspaceId, {
+      idempotencyKey: 'stuck-key',
+    });
     await started;
     const pending = await pool.query(
       `SELECT id FROM workspace_deployments
@@ -835,11 +823,9 @@ describe('workspace deployments', () => {
     expect(state.rows[0].active_deployment_id).toBeNull();
     expect(state.rows[0].pending_count).toBe(0);
 
-    const next = await deployWorkspace(
-      { pool, store: baseStore },
-      workspaceId,
-      { idempotencyKey: 'next-key' }
-    );
+    const next = await deployWorkspace({ pool }, workspaceId, {
+      idempotencyKey: 'next-key',
+    });
     expect(next.ok).toBe(true);
     if (next.ok) {
       expect(next.deployment.version).toBe(2);

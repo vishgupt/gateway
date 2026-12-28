@@ -1,11 +1,10 @@
 import { Hono } from 'hono';
-import { DeploymentStore, syncReportSchema } from '@gateway/control-schema';
+import { syncReportSchema } from '@gateway/control-schema';
 import { resolveBootstrap } from './bootstrap';
-import { getDeploymentWithFallback } from './deploymentFallback';
+import { getDeployment } from './deploymentReader';
 
 export interface ConfigServiceDeps {
   pool: { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> };
-  store?: DeploymentStore;
   token?: string;
 }
 
@@ -24,7 +23,6 @@ export function createConfigServiceApp(deps: ConfigServiceDeps): Hono {
     const result = await resolveBootstrap(
       {
         query: (sql, params) => deps.pool.query(sql, params),
-        store: deps.store,
       },
       { apiKey: body.apiKey, routingConfigId: body.routingConfigId }
     );
@@ -56,8 +54,7 @@ export function createConfigServiceApp(deps: ConfigServiceDeps): Hono {
     if (!Number.isFinite(version)) {
       return c.json({ error: 'deployment_not_found' }, 404);
     }
-    const deployment = await getDeploymentWithFallback(
-      deps.store,
+    const deployment = await getDeployment(
       (sql, params) => deps.pool.query(sql, params),
       ws,
       version

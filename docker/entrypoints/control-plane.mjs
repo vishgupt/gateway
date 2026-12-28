@@ -10,7 +10,6 @@ const target = args[0] ?? '';
 const env = { ...process.env };
 
 if (config.postgres?.url) env.DATABASE_URL = config.postgres.url;
-if (config.redis?.url) env.REDIS_URL = config.redis.url;
 
 if (config.manifestSigning) {
   const signing = config.manifestSigning;

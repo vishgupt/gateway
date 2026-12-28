@@ -1,8 +1,4 @@
 import { Pool } from 'pg';
-import {
-  createDeploymentStore,
-  createMemoryKeyValue,
-} from '@gateway/control-schema';
 import { createConfigServiceApp } from '../src/app';
 import { createProviderRepo } from '../../admin-api/src/repositories/providers';
 import { createRoutingConfigRepo } from '../../admin-api/src/repositories/routingConfigs';
@@ -41,7 +37,6 @@ describe('config sync end-to-end', () => {
 
   it('publishes, bootstraps, and reflects provider credential change via deployments', async () => {
     if (!DB_URL) return;
-    const store = createDeploymentStore(createMemoryKeyValue());
     const providers = createProviderRepo(pool);
     const routingConfigs = createRoutingConfigRepo(pool);
     const apiKeys = createApiKeyRepo(pool);
@@ -59,9 +54,9 @@ describe('config sync end-to-end', () => {
       name: 'default',
       default_routing_config_id: config.id,
     });
-    expect((await deployWorkspace({ pool, store }, wsId)).ok).toBe(true);
+    expect((await deployWorkspace({ pool }, wsId)).ok).toBe(true);
 
-    const app = createConfigServiceApp({ pool, store, token: 'secret' });
+    const app = createConfigServiceApp({ pool, token: 'secret' });
     const authHeaders = {
       'content-type': 'application/json',
       'x-config-service-token': 'secret',
@@ -83,7 +78,7 @@ describe('config sync end-to-end', () => {
     await providers.update(wsId, provider.id, {
       credentials: { api_key: 'sk-2' },
     });
-    expect((await deployWorkspace({ pool, store }, wsId)).ok).toBe(true);
+    expect((await deployWorkspace({ pool }, wsId)).ok).toBe(true);
 
     const rel = await app.request('/internal/deployments', {
       method: 'POST',

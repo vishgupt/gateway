@@ -1,4 +1,3 @@
-import { DeploymentStore } from '@gateway/control-schema';
 import { withOrgConfigTransaction, withWorkspaceDraft } from './draftRevision';
 import { deleteWorkspaceWithCleanup } from './cleanup';
 import { mapWorkspace, type WorkspaceRecord } from './organizations';
@@ -57,8 +56,8 @@ export function createWorkspaceRepo(pool: {
       return res.rows[0] ? mapWorkspace(res.rows[0]) : null;
     },
 
-    async remove(id: string, store?: DeploymentStore): Promise<boolean> {
-      return deleteWorkspaceWithCleanup(pool, store, id);
+    async remove(id: string): Promise<boolean> {
+      return deleteWorkspaceWithCleanup(pool, id);
     },
 
     async getGatewaySettings(workspaceId: string): Promise<{

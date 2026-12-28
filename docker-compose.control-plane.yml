@@ -57,8 +57,6 @@ services:
     depends_on:
       control-plane-migrate:
         condition: service_completed_successfully
-      redis:
-        condition: service_healthy
     restart: unless-stopped
 
   config-service:
@@ -75,8 +73,6 @@ services:
     depends_on:
       control-plane-migrate:
         condition: service_completed_successfully
-      redis:
-        condition: service_healthy
     restart: unless-stopped
 
   ui:

@@ -1,8 +1,4 @@
 import { Pool } from 'pg';
-import {
-  createDeploymentStore,
-  createMemoryKeyValue,
-} from '@gateway/control-schema';
 import { createConfigServiceApp } from '../src/app';
 import { createProviderRepo } from '../../admin-api/src/repositories/providers';
 import { createRoutingConfigRepo } from '../../admin-api/src/repositories/routingConfigs';
@@ -43,7 +39,6 @@ describe('policies end-to-end', () => {
 
   it('publishes policies and prices and serves them via bootstrap', async () => {
     if (!DB_URL) return;
-    const store = createDeploymentStore(createMemoryKeyValue());
     const providers = createProviderRepo(pool);
     const routingConfigs = createRoutingConfigRepo(pool);
     const apiKeys = createApiKeyRepo(pool);
@@ -77,9 +72,9 @@ describe('policies end-to-end', () => {
       input_cost_per_million: 2.5,
       output_cost_per_million: 10,
     });
-    expect((await deployWorkspace({ pool, store }, wsId)).ok).toBe(true);
+    expect((await deployWorkspace({ pool }, wsId)).ok).toBe(true);
 
-    const app = createConfigServiceApp({ pool, store, token: 'secret' });
+    const app = createConfigServiceApp({ pool, token: 'secret' });
     const res = await app.request('/internal/bootstrap', {
       method: 'POST',
       headers: {

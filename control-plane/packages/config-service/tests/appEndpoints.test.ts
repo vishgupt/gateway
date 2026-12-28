@@ -1,12 +1,17 @@
 import { createConfigServiceApp } from '../src/app';
 import {
-  createDeploymentStore,
-  createMemoryKeyValue,
-} from '@gateway/control-schema';
-import {
   signedTestDeployment,
   testBundle,
 } from '../../../../tests/helpers/signing';
+
+function deploymentRow(deployment: any) {
+  return {
+    manifest: deployment.manifest,
+    bundle: deployment.bundle,
+    manifest_key_id: deployment.signature.keyId,
+    manifest_signature: deployment.signature.value,
+  };
+}
 
 describe('config service endpoints', () => {
   const token = 'secret';
@@ -16,10 +21,8 @@ describe('config service endpoints', () => {
   };
 
   it('enforces token auth', async () => {
-    const store = createDeploymentStore(createMemoryKeyValue());
     const app = createConfigServiceApp({
       pool: { query: async () => ({ rows: [] }) },
-      store,
       token,
     });
     const res = await app.request('/internal/deployments', {
@@ -31,11 +34,10 @@ describe('config service endpoints', () => {
   });
 
   it('returns deployment versions map', async () => {
-    const store = createDeploymentStore(createMemoryKeyValue());
     const pool = {
       query: async () => ({ rows: [{ id: 'ws-1', version: '4' }] }),
     };
-    const app = createConfigServiceApp({ pool, store, token });
+    const app = createConfigServiceApp({ pool, token });
     const res = await app.request('/internal/deployments', {
       method: 'POST',
       headers,
@@ -46,31 +48,37 @@ describe('config service endpoints', () => {
   });
 
   it('serves a signed deployment bundle, 404 when missing', async () => {
-    const store = createDeploymentStore(createMemoryKeyValue());
     const bundle = testBundle({
       workspaceId: 'ws-1',
       routingConfigs: { 'cfg-1': { config: {} } },
     });
     const deployment = signedTestDeployment('ws-1', 2, bundle);
-    await store.putDeployment('ws-1', 2, deployment);
-    const app = createConfigServiceApp({
-      pool: { query: async () => ({ rows: [] }) },
-      store,
-      token,
+    const foundPool = {
+      query: async (sql: string) => {
+        if (sql.includes('FROM workspace_deployments')) {
+          return { rows: [deploymentRow(deployment)] };
+        }
+        return { rows: [] };
+      },
+    };
+    const foundApp = createConfigServiceApp({ pool: foundPool, token });
+    const res = await foundApp.request('/internal/deployments/ws-1/2', {
+      headers,
     });
-
-    const res = await app.request('/internal/deployments/ws-1/2', { headers });
     expect(res.status).toBe(200);
     expect(((await res.json()) as any).data).toEqual(deployment);
 
-    const missing = await app.request('/internal/deployments/ws-1/9', {
+    const missingApp = createConfigServiceApp({
+      pool: { query: async () => ({ rows: [] }) },
+      token,
+    });
+    const missing = await missingApp.request('/internal/deployments/ws-1/9', {
       headers,
     });
     expect(missing.status).toBe(404);
   });
 
   it('records data-plane sync reports', async () => {
-    const store = createDeploymentStore(createMemoryKeyValue());
     const queries: Array<{ sql: string; params?: any[] }> = [];
     const pool = {
       query: async (sql: string, params?: any[]) => {
@@ -81,7 +89,7 @@ describe('config service endpoints', () => {
         return { rows: [] };
       },
     };
-    const app = createConfigServiceApp({ pool, store, token });
+    const app = createConfigServiceApp({ pool, token });
     const res = await app.request('/internal/sync/report', {
       method: 'POST',
       headers,
