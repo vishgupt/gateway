@@ -125,9 +125,6 @@ describe('WorkspaceSyncer', () => {
       workspaceId: 'ws-a',
       keyId: 'ka',
     });
-    expect(await shared.getConfigDirectory('cfg-b')).toEqual({
-      workspaceId: 'ws-b',
-    });
     expect(await shared.getDirectoryReadiness()).toEqual({
       syncedAt: expect.any(Number),
       workspaceCount: 2,
@@ -317,7 +314,6 @@ describe('WorkspaceSyncer', () => {
         version: 3,
         leaderToken: currentToken!,
         keyEntries: [['h-new', 'k1']],
-        configIds: ['cfg-new'],
       })
     ).toBe(true);
     expect(shared.versions.get('ws-fence')).toBe(3);
@@ -327,7 +323,6 @@ describe('WorkspaceSyncer', () => {
         version: 4,
         leaderToken: staleToken!,
         keyEntries: [['h-stale', 'k-stale']],
-        configIds: [],
       })
     ).toBe(false);
     expect(
@@ -336,7 +331,6 @@ describe('WorkspaceSyncer', () => {
         version: 2,
         leaderToken: currentToken!,
         keyEntries: [],
-        configIds: [],
       })
     ).toBe(false);
     expect(shared.versions.get('ws-fence')).toBe(3);

@@ -6,9 +6,7 @@ const PREFIX = 'config:sync:';
 const keys = {
   store: (key: string) => `${PREFIX}${key}`,
   keyDir: (hash: string) => `${PREFIX}keydir:${hash}`,
-  cfgDir: (id: string) => `${PREFIX}cfgdir:${id}`,
   workspaceKeyDir: (workspaceId: string) => `${PREFIX}dir:keys:${workspaceId}`,
-  workspaceCfgDir: (workspaceId: string) => `${PREFIX}dir:cfgs:${workspaceId}`,
   workspaces: `${PREFIX}workspaces`,
   version: (workspaceId: string) => `${PREFIX}version:${workspaceId}`,
   leader: `${PREFIX}leader`,
@@ -20,16 +18,11 @@ export interface KeyDirectoryEntry {
   keyId: string;
 }
 
-export interface ConfigDirectoryEntry {
-  workspaceId: string;
-}
-
 export interface WorkspaceDirectoryUpdate {
   workspaceId: string;
   version: number;
   leaderToken?: string;
   keyEntries: Array<[string, string]>;
-  configIds: string[];
 }
 
 export interface SharedConfigCacheLike {
@@ -46,15 +39,6 @@ export interface SharedConfigCacheLike {
   getKeyDirectory(hash: string): Promise<KeyDirectoryEntry | null>;
   deleteKeyDirectory(hash: string): Promise<void>;
   listKeyDirectoryHashes(workspaceId: string): Promise<string[]>;
-  setConfigDirectory(
-    routingConfigId: string,
-    entry: ConfigDirectoryEntry
-  ): Promise<void>;
-  getConfigDirectory(
-    routingConfigId: string
-  ): Promise<ConfigDirectoryEntry | null>;
-  deleteConfigDirectory(routingConfigId: string): Promise<void>;
-  listConfigDirectoryIds(workspaceId: string): Promise<string[]>;
   deleteWorkspace(workspaceId: string, leaderToken?: string): Promise<void>;
   acquireLeader(instanceId: string, ttlMs: number): Promise<string | null>;
   setDirectoryReadiness(input: {
@@ -106,17 +90,11 @@ if leaderToken ~= '' then
 end
 
 local keySetKey = prefix .. 'dir:keys:' .. workspaceId
-local cfgSetKey = prefix .. 'dir:cfgs:' .. workspaceId
 local keyHashes = redis.call('SMEMBERS', keySetKey)
-local configIds = redis.call('SMEMBERS', cfgSetKey)
 for _, hash in ipairs(keyHashes) do
   redis.call('DEL', prefix .. 'keydir:' .. hash)
 end
-for _, id in ipairs(configIds) do
-  redis.call('DEL', prefix .. 'cfgdir:' .. id)
-end
 redis.call('DEL', keySetKey)
-redis.call('DEL', cfgSetKey)
 redis.call('SET', prefix .. 'version:' .. workspaceId, '0', 'PX', tonumber(ARGV[4]))
 redis.call('SREM', prefix .. 'workspaces', workspaceId)
 return 1
@@ -154,7 +132,6 @@ local workspaceId = ARGV[2]
 local version = tonumber(ARGV[3])
 local leaderToken = ARGV[4]
 local keyEntries = cjson.decode(ARGV[5])
-local configIds = cjson.decode(ARGV[6])
 
 if leaderToken ~= '' then
   local leader = redis.call('GET', prefix .. 'leader')
@@ -191,27 +168,6 @@ end
 redis.call('DEL', keySetKey)
 for hash, _ in pairs(newKeys) do
   redis.call('SADD', keySetKey, hash)
-end
-
-local cfgSetKey = prefix .. 'dir:cfgs:' .. workspaceId
-local oldCfgs = redis.call('SMEMBERS', cfgSetKey)
-local newCfgs = {}
-for _, id in ipairs(configIds) do
-  newCfgs[id] = true
-  redis.call(
-    'SET',
-    prefix .. 'cfgdir:' .. id,
-    cjson.encode({ workspaceId = workspaceId })
-  )
-end
-for _, id in ipairs(oldCfgs) do
-  if not newCfgs[id] then
-    redis.call('DEL', prefix .. 'cfgdir:' .. id)
-  end
-end
-redis.call('DEL', cfgSetKey)
-for id, _ in pairs(newCfgs) do
-  redis.call('SADD', cfgSetKey, id)
 end
 
 redis.call('SADD', prefix .. 'workspaces', workspaceId)
@@ -313,50 +269,6 @@ export class SharedConfigCache implements SharedConfigCacheLike {
     );
   }
 
-  async setConfigDirectory(
-    routingConfigId: string,
-    entry: ConfigDirectoryEntry
-  ): Promise<void> {
-    const tx = this.client.multi();
-    tx.set(keys.cfgDir(routingConfigId), JSON.stringify(entry));
-    tx.sadd(keys.workspaceCfgDir(entry.workspaceId), routingConfigId);
-    await tx.exec();
-  }
-
-  async getConfigDirectory(
-    routingConfigId: string
-  ): Promise<ConfigDirectoryEntry | null> {
-    const raw = await this.client.get(keys.cfgDir(routingConfigId));
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw) as ConfigDirectoryEntry;
-    } catch {
-      return null;
-    }
-  }
-
-  async deleteConfigDirectory(routingConfigId: string): Promise<void> {
-    const raw = await this.client.get(keys.cfgDir(routingConfigId));
-    if (raw) {
-      try {
-        const entry = JSON.parse(raw) as ConfigDirectoryEntry;
-        await this.client.srem(
-          keys.workspaceCfgDir(entry.workspaceId),
-          routingConfigId
-        );
-      } catch {
-        // still delete the directory key
-      }
-    }
-    await this.client.del(keys.cfgDir(routingConfigId));
-  }
-
-  async listConfigDirectoryIds(workspaceId: string): Promise<string[]> {
-    return (
-      (await this.client.smembers(keys.workspaceCfgDir(workspaceId))) ?? []
-    );
-  }
-
   async deleteWorkspace(
     workspaceId: string,
     leaderToken?: string
@@ -397,8 +309,7 @@ export class SharedConfigCache implements SharedConfigCacheLike {
       input.workspaceId,
       input.version,
       input.leaderToken ?? '',
-      JSON.stringify(input.keyEntries),
-      JSON.stringify(input.configIds)
+      JSON.stringify(input.keyEntries)
     );
     return Number(result) === 1;
   }

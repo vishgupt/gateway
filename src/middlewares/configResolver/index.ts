@@ -11,16 +11,6 @@ import {
 import { WorkspaceSyncer } from './syncer';
 import { getSharedConfigCache, SharedConfigCacheLike } from './sharedCache';
 
-function parseInlineConfig(configHeader?: string): boolean {
-  if (!configHeader) return false;
-  try {
-    const parsed = JSON.parse(configHeader);
-    return parsed !== null && typeof parsed === 'object';
-  } catch {
-    return false;
-  }
-}
-
 function getEnv(c: Context, key: string): string | undefined {
   try {
     const fromAdapter = (env(c) as any)?.[key];
@@ -72,33 +62,28 @@ export function createConfigResolver(options: ResolverOptions = {}) {
     const configHeader = headers[HEADER_KEYS.CONFIG];
     const apiKey = headers[HEADER_KEYS.API_KEY];
 
-    if (parseInlineConfig(configHeader)) return next();
-
-    const routingConfigId =
-      configHeader && !parseInlineConfig(configHeader)
-        ? configHeader.trim()
-        : undefined;
-    if (!routingConfigId && !apiKey) return next();
-
     const baseUrl = getEnv(c, 'CONFIG_SERVICE_URL');
     if (!baseUrl) return next();
+    if (configHeader) {
+      return c.json(
+        { status: 'failure', error: 'config_header_not_supported' },
+        400
+      );
+    }
+    if (!apiKey) return next();
+
     const ctx: SyncContext = {
       baseUrl,
       token: getEnv(c, 'CONFIG_SERVICE_TOKEN'),
     };
 
     try {
-      const keyHash = apiKey
-        ? createHash('sha256').update(apiKey).digest('hex')
-        : undefined;
+      const keyHash = createHash('sha256').update(apiKey).digest('hex');
 
-      let keyInfo = keyHash ? syncer.getKeyInfo(keyHash) : undefined;
+      let keyInfo = syncer.getKeyInfo(keyHash);
       let workspaceId = keyInfo?.workspaceId;
       if (!workspaceId) {
-        const directory = await syncer.resolveSharedDirectory({
-          keyHash,
-          routingConfigId,
-        });
+        const directory = await syncer.resolveSharedDirectory({ keyHash });
         if (directory) {
           const hydrated = await syncer.hydrateWorkspaceWithFallback(
             directory.workspaceId,
@@ -106,7 +91,7 @@ export function createConfigResolver(options: ResolverOptions = {}) {
           );
           if (hydrated) {
             workspaceId = directory.workspaceId;
-            if (directory.keyId && keyHash) {
+            if (directory.keyId) {
               keyInfo = { workspaceId, keyId: directory.keyId };
             }
           }
@@ -114,15 +99,7 @@ export function createConfigResolver(options: ResolverOptions = {}) {
       }
       if (!workspaceId) {
         if (await syncer.isDirectoryReady()) {
-          if (keyHash) {
-            return c.json({ status: 'failure', error: 'invalid_api_key' }, 401);
-          }
-          if (routingConfigId) {
-            return c.json(
-              { status: 'failure', error: 'routing_config_not_found' },
-              404
-            );
-          }
+          return c.json({ status: 'failure', error: 'invalid_api_key' }, 401);
         }
         return c.json({ status: 'failure', error: 'config_unavailable' }, 503);
       }
@@ -150,7 +127,7 @@ export function createConfigResolver(options: ResolverOptions = {}) {
         if (keyArtifact.status !== 'active') {
           return c.json({ status: 'failure', error: 'invalid_api_key' }, 401);
         }
-        if (keyHash && keyArtifact.keyHash && keyArtifact.keyHash !== keyHash) {
+        if (keyArtifact.keyHash && keyArtifact.keyHash !== keyHash) {
           return c.json({ status: 'failure', error: 'invalid_api_key' }, 401);
         }
         if (
@@ -161,8 +138,7 @@ export function createConfigResolver(options: ResolverOptions = {}) {
         }
       }
 
-      const resolvedRoutingConfigId =
-        routingConfigId ?? keyArtifact?.defaultRoutingConfigId;
+      const resolvedRoutingConfigId = keyArtifact?.defaultRoutingConfigId;
       if (!resolvedRoutingConfigId) {
         return c.json({ status: 'failure', error: 'no_routing_config' }, 404);
       }
@@ -185,13 +161,10 @@ export function createConfigResolver(options: ResolverOptions = {}) {
       };
       const gatewaySettings = gatewaySettingsEntry.gatewaySettings ?? {};
 
-      let rules: any[] = [];
-      if (keyArtifact?.policies?.rules) {
-        rules = keyArtifact.policies.rules;
-      } else {
-        rules = gatewaySettingsEntry.policies?.rules ?? [];
-      }
-
+      const rules: any[] =
+        keyArtifact?.policies?.rules ??
+        gatewaySettingsEntry.policies?.rules ??
+        [];
       const prices = bundle.prices ?? [];
 
       c.set('policyContext', {

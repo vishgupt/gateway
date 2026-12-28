@@ -160,7 +160,6 @@ export class WorkspaceSyncer {
         version,
         ...(shared.token ? { leaderToken: shared.token } : {}),
         keyEntries,
-        configIds: Object.keys(bundle.routingConfigs ?? {}),
       });
       if (!applied) return false;
       if (shared.publish) {
@@ -219,22 +218,11 @@ export class WorkspaceSyncer {
 
   async resolveSharedDirectory(input: {
     keyHash?: string;
-    routingConfigId?: string;
   }): Promise<{ workspaceId: string; keyId?: string } | null> {
-    if (!this.sharedCache) return null;
+    if (!this.sharedCache || !input.keyHash) return null;
     try {
-      if (input.keyHash) {
-        const entry = await this.sharedCache.getKeyDirectory(input.keyHash);
-        if (entry) return entry;
-      }
-      if (input.routingConfigId) {
-        const entry = await this.sharedCache.getConfigDirectory(
-          input.routingConfigId
-        );
-        if (entry) {
-          return { workspaceId: entry.workspaceId };
-        }
-      }
+      const entry = await this.sharedCache.getKeyDirectory(input.keyHash);
+      if (entry) return entry;
     } catch {
       // directory miss
     }

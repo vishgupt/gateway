@@ -22,7 +22,6 @@ describe('SharedConfigCache Redis', () => {
           version: 2,
           leaderToken: staleToken!,
           keyEntries: [['h-old', 'k1']],
-          configIds: ['cfg-old'],
         })
       ).toBe(false);
 
@@ -32,16 +31,12 @@ describe('SharedConfigCache Redis', () => {
           version: 2,
           leaderToken: currentToken!,
           keyEntries: [['h-new', 'k2']],
-          configIds: ['cfg-new'],
         })
       ).toBe(true);
       expect(await cache.getVersion(ws)).toBe(2);
       expect(await cache.getKeyDirectory('h-new')).toEqual({
         workspaceId: ws,
         keyId: 'k2',
-      });
-      expect(await cache.getConfigDirectory('cfg-new')).toEqual({
-        workspaceId: ws,
       });
 
       expect(
@@ -50,7 +45,6 @@ describe('SharedConfigCache Redis', () => {
           version: 1,
           leaderToken: currentToken!,
           keyEntries: [['h-stale', 'k3']],
-          configIds: ['cfg-stale'],
         })
       ).toBe(false);
       expect(await cache.getVersion(ws)).toBe(2);
@@ -62,12 +56,10 @@ describe('SharedConfigCache Redis', () => {
           version: 3,
           leaderToken: currentToken!,
           keyEntries: [['h-three', 'k4']],
-          configIds: ['cfg-three'],
         })
       ).toBe(true);
       expect(await cache.getVersion(ws)).toBe(3);
       expect(await cache.getKeyDirectory('h-new')).toBeNull();
-      expect(await cache.getConfigDirectory('cfg-new')).toBeNull();
       expect(await cache.getKeyDirectory('h-three')).toEqual({
         workspaceId: ws,
         keyId: 'k4',

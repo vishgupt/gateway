@@ -1,5 +1,4 @@
 import {
-  ConfigDirectoryEntry,
   KeyDirectoryEntry,
   SharedConfigCacheLike,
 } from '../../src/middlewares/configResolver/sharedCache';
@@ -7,20 +6,17 @@ import {
 export function createMemorySharedConfigCache(): SharedConfigCacheLike & {
   store: Map<string, any>;
   keyDirs: Map<string, KeyDirectoryEntry>;
-  cfgDirs: Map<string, ConfigDirectoryEntry>;
   versions: Map<string, number>;
   workspaces: Set<string>;
   leader: string | null;
 } {
   const store = new Map<string, any>();
   const keyDirs = new Map<string, KeyDirectoryEntry>();
-  const cfgDirs = new Map<string, ConfigDirectoryEntry>();
   const versions = new Map<string, number>();
   const workspaces = new Set<string>();
   const cache: any = {
     store,
     keyDirs,
-    cfgDirs,
     versions,
     workspaces,
     leader: null as string | null,
@@ -75,27 +71,10 @@ export function createMemorySharedConfigCache(): SharedConfigCacheLike & {
         .filter(([, entry]) => entry.workspaceId === workspaceId)
         .map(([hash]) => hash);
     },
-    async setConfigDirectory(id: string, entry: ConfigDirectoryEntry) {
-      cfgDirs.set(id, { ...entry });
-    },
-    async getConfigDirectory(id: string) {
-      return cfgDirs.has(id) ? { ...cfgDirs.get(id)! } : null;
-    },
-    async deleteConfigDirectory(id: string) {
-      cfgDirs.delete(id);
-    },
-    async listConfigDirectoryIds(workspaceId: string) {
-      return Array.from(cfgDirs.entries())
-        .filter(([, entry]) => entry.workspaceId === workspaceId)
-        .map(([id]) => id);
-    },
     async deleteWorkspace(workspaceId: string, leaderToken?: string) {
       if (leaderToken && cache.leader !== leaderToken) return;
       for (const [hash, entry] of Array.from(keyDirs.entries())) {
         if (entry.workspaceId === workspaceId) keyDirs.delete(hash);
-      }
-      for (const [id, entry] of Array.from(cfgDirs.entries())) {
-        if (entry.workspaceId === workspaceId) cfgDirs.delete(id);
       }
       versions.set(workspaceId, 0);
       workspaces.delete(workspaceId);
@@ -113,7 +92,6 @@ export function createMemorySharedConfigCache(): SharedConfigCacheLike & {
       version: number;
       leaderToken?: string;
       keyEntries: Array<[string, string]>;
-      configIds: string[];
     }) {
       if (input.leaderToken && cache.leader !== input.leaderToken) {
         return false;
@@ -133,15 +111,6 @@ export function createMemorySharedConfigCache(): SharedConfigCacheLike & {
         }
       }
       for (const [hash, entry] of nextKeys) keyDirs.set(hash, entry);
-      const nextCfgs = new Set(input.configIds);
-      for (const [id, entry] of Array.from(cfgDirs.entries())) {
-        if (entry.workspaceId === input.workspaceId && !nextCfgs.has(id)) {
-          cfgDirs.delete(id);
-        }
-      }
-      for (const id of nextCfgs) {
-        cfgDirs.set(id, { workspaceId: input.workspaceId });
-      }
       workspaces.add(input.workspaceId);
       return true;
     },

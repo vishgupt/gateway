@@ -82,7 +82,6 @@ async function seedSharedDeployment(
     workspaceId,
     version,
     keyEntries,
-    configIds: Object.keys(bundle.routingConfigs ?? {}),
   });
   return deployment;
 }
@@ -95,15 +94,41 @@ describe('configResolver (shared Redis directory protocol)', () => {
   });
   beforeEach(() => jest.clearAllMocks());
 
-  it('passes through inline config without resolving', async () => {
+  it('rejects x-portkey-config in control-plane mode', async () => {
     const app = makeApp();
-    const res = await app.request('/v1/test', {
+    const inline = await app.request('/v1/test', {
       method: 'POST',
       headers: { 'x-portkey-config': JSON.stringify({ provider: 'openai' }) },
     });
-    expect(res.status).toBe(200);
-    expect(((await res.json()) as any).resolved).toBeNull();
+    expect(inline.status).toBe(400);
+    expect(((await inline.json()) as any).error).toBe(
+      'config_header_not_supported'
+    );
+
+    const configId = await app.request('/v1/test', {
+      method: 'POST',
+      headers: { 'x-portkey-config': 'cfg-3' },
+    });
+    expect(configId.status).toBe(400);
     expect(mockedClient.fetchDeployment).not.toHaveBeenCalled();
+  });
+
+  it('keeps inline config pass-through for standalone mode only', async () => {
+    const previous = process.env.CONFIG_SERVICE_URL;
+    delete process.env.CONFIG_SERVICE_URL;
+    try {
+      const app = makeApp();
+      const res = await app.request('/v1/test', {
+        method: 'POST',
+        headers: {
+          'x-portkey-config': JSON.stringify({ provider: 'openai' }),
+        },
+      });
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as any).resolved).toBeNull();
+    } finally {
+      process.env.CONFIG_SERVICE_URL = previous;
+    }
   });
 
   it('resolves a cold pod from shared bundle and serves key policies/prices', async () => {
@@ -155,8 +180,20 @@ describe('configResolver (shared Redis directory protocol)', () => {
     expect(mockedClient.fetchDeployment).not.toHaveBeenCalled();
   });
 
-  it('uses workspace policy rules for config-id-only requests', async () => {
+  it('uses workspace policy rules from the key artifact and gateway settings', async () => {
     const shared = createMemorySharedConfigCache();
+    const workspaceRule = {
+      ruleId: 'r-ws',
+      policyId: 'p-ws',
+      scope: 'workspace',
+      metric: 'cost_usd',
+      window: 'day',
+      limit: 10,
+    };
+    const key = keyEntry('key-1', sha('pk_ws'), {
+      defaultRoutingConfigId: 'cfg-3',
+      policies: { rules: [workspaceRule] },
+    });
     const gs = {
       gatewaySettings: {
         gateway_lockout: true,
@@ -164,24 +201,14 @@ describe('configResolver (shared Redis directory protocol)', () => {
         cache_ttl_ms: 1000,
         debug_log: true,
       },
-      policies: {
-        rules: [
-          {
-            ruleId: 'r-ws',
-            policyId: 'p-ws',
-            scope: 'workspace',
-            metric: 'cost_usd',
-            window: 'day',
-            limit: 10,
-          },
-        ],
-      },
+      policies: { rules: [] },
     };
     await seedSharedDeployment(
       shared,
       'ws-3',
       1,
       bundleFor('ws-3', {
+        keys: { 'key-1': key },
         routingConfigs: { 'cfg-3': { config: { provider: 'openai' } } },
         gatewaySettings: gs,
       })
@@ -189,7 +216,7 @@ describe('configResolver (shared Redis directory protocol)', () => {
     const app = makeApp(60000, shared);
     const res = await app.request('/v1/test', {
       method: 'POST',
-      headers: { 'x-portkey-config': 'cfg-3' },
+      headers: { 'x-portkey-api-key': 'pk_ws' },
     });
     expect(res.status).toBe(200);
     const body = (await res.json()) as any;
@@ -293,7 +320,6 @@ describe('configResolver (shared Redis directory protocol)', () => {
       workspaceId: 'ws-missing-l2',
       version: 1,
       keyEntries: [[key.keyHash, 'key-1']],
-      configIds: ['cfg-1'],
     });
     mockedClient.fetchDeployment.mockResolvedValueOnce(deployment);
     const app = makeApp(60000, shared);
@@ -345,7 +371,7 @@ describe('configResolver (shared Redis directory protocol)', () => {
     expect(((await res.json()) as any).error).toBe('invalid_api_key');
   });
 
-  it('returns 401/404 for absent identity once directories are ready', async () => {
+  it('returns 401 for an absent api key once directories are ready', async () => {
     const shared = createMemorySharedConfigCache();
     const token = await shared.acquireLeader('leader', 1000);
     expect(token).toBeTruthy();
@@ -362,14 +388,5 @@ describe('configResolver (shared Redis directory protocol)', () => {
     });
     expect(keyRes.status).toBe(401);
     expect(((await keyRes.json()) as any).error).toBe('invalid_api_key');
-
-    const cfgRes = await app.request('/v1/test', {
-      method: 'POST',
-      headers: { 'x-portkey-config': 'cfg-unknown' },
-    });
-    expect(cfgRes.status).toBe(404);
-    expect(((await cfgRes.json()) as any).error).toBe(
-      'routing_config_not_found'
-    );
   });
 });
