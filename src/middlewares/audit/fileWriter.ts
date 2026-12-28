@@ -44,6 +44,7 @@ export function createRotatingFileWriter(
   const maxFiles = positiveInt(options.maxFiles, 3);
   let currentBytes: number | null = null;
   let chain: Promise<void> = Promise.resolve();
+  let pendingWrites = 0;
 
   const ensureInitialized = async (): Promise<number> => {
     if (currentBytes !== null) return currentBytes;
@@ -89,10 +90,12 @@ export function createRotatingFileWriter(
   };
 
   return (line: string, callback?: AuditWriteCallback) => {
+    pendingWrites++;
     chain = chain
       .then(() => writeLine(line))
       .then(
         () => {
+          pendingWrites = Math.max(0, pendingWrites - 1);
           try {
             callback?.();
           } catch {
@@ -100,6 +103,7 @@ export function createRotatingFileWriter(
           }
         },
         (error) => {
+          pendingWrites = Math.max(0, pendingWrites - 1);
           try {
             callback?.(normalizeError(error));
           } catch {
@@ -107,6 +111,6 @@ export function createRotatingFileWriter(
           }
         }
       );
-    return true;
+    return pendingWrites === 0;
   };
 }

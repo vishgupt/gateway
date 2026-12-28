@@ -1,8 +1,17 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'fs';
+import {
+  mkdtempSync,
+  promises as fsPromises,
+  readFileSync,
+  readdirSync,
+  rmSync,
+} from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { createRotatingFileWriter } from '../../../../../src/middlewares/audit/fileWriter';
-import { createDefaultAuditEmitter } from '../../../../../src/middlewares/audit/emitter';
+import {
+  createAuditEmitter,
+  createDefaultAuditEmitter,
+} from '../../../../../src/middlewares/audit/emitter';
 import type { AuditEvent } from '../../../../../src/middlewares/audit/types';
 
 function event(overrides: Partial<AuditEvent> = {}): AuditEvent {
@@ -98,6 +107,77 @@ describe('createRotatingFileWriter', () => {
       writer('{"event_id":"x"}\n', (error) => resolve(error));
     });
     expect(err).toBeInstanceOf(Error);
+  });
+
+  it('signals backpressure while an async write is pending', async () => {
+    const filePath = join(dir, 'audit.ndjson');
+    const writer = createRotatingFileWriter({ filePath });
+    const pending = new Promise<void>((resolve, reject) => {
+      const accepted = writer('{"event_id":"a"}\n', (err) =>
+        err ? reject(err) : resolve()
+      );
+      expect(accepted).toBe(false);
+    });
+    await pending;
+    expect(readFileSync(filePath, 'utf8')).toBe('{"event_id":"a"}\n');
+  });
+
+  it('bounds queued events when the file write is slow', async () => {
+    const filePath = join(dir, 'audit.ndjson');
+    const originalOpen = fsPromises.open;
+    let releaseOpen!: () => void;
+    const openGate = new Promise<void>((resolve) => {
+      releaseOpen = resolve;
+    });
+    let openStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      openStarted = resolve;
+    });
+    (fsPromises as any).open = async (...args: any[]) => {
+      openStarted();
+      await openGate;
+      return (originalOpen as any).apply(fsPromises, args);
+    };
+
+    try {
+      const dropped: string[] = [];
+      const emitter = createAuditEmitter({
+        maxQueueSize: 2,
+        write: createRotatingFileWriter({ filePath }),
+        onDrop: (evt) => dropped.push(evt.event_id),
+      });
+
+      emitter.emit(event({ event_id: 'a' }));
+      await started;
+      emitter.emit(event({ event_id: 'b' }));
+      await new Promise((resolve) => setImmediate(resolve));
+      emitter.emit(event({ event_id: 'c' }));
+      emitter.emit(event({ event_id: 'd' }));
+      emitter.emit(event({ event_id: 'e' }));
+
+      expect(emitter.getMetrics()).toMatchObject({
+        droppedAudit: 2,
+        queueDepth: 2,
+      });
+      expect(dropped).toEqual(['d', 'e']);
+
+      releaseOpen();
+      await emitter.flush();
+
+      expect(emitter.getMetrics()).toMatchObject({
+        written: 3,
+        droppedAudit: 2,
+        queueDepth: 0,
+      });
+      const ids = readFileSync(filePath, 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line).event_id);
+      expect(ids).toEqual(['a', 'b', 'c']);
+    } finally {
+      releaseOpen();
+      (fsPromises as any).open = originalOpen;
+    }
   });
 });
 
