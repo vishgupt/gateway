@@ -1,5 +1,7 @@
 import { Hono } from 'hono';
 import { createPolicyEnforcer } from '../../../../../src/middlewares/policyEnforcer';
+import { recordObservedUsage } from '../../../../../src/middlewares/audit/usageAccounting';
+import { tapSseUsage } from '../../../../../src/middlewares/policyEnforcer/usage';
 
 function makeStore(overrides: any = {}) {
   return {
@@ -60,11 +62,17 @@ function makeApp(store: any, opts: { now?: () => number } = {}) {
     '/v1/*',
     createPolicyEnforcer({ getStore: () => store, now: opts.now })
   );
-  app.post('/v1/test', (c) =>
-    c.json({
+  app.post('/v1/test', async (c) => {
+    const response = c.json({
       usage: { prompt_tokens: 10, completion_tokens: 5 },
-    })
-  );
+    });
+    await recordObservedUsage(
+      c,
+      { promptTokens: 10, completionTokens: 5 },
+      (c as any).get('policyUsageMeta')
+    );
+    return response;
+  });
   return app;
 }
 
@@ -160,6 +168,29 @@ describe('policyEnforcer', () => {
       await next();
     });
     app.use('/v1/*', createPolicyEnforcer({ getStore: () => store }));
+    app.use('/v1/*', async (c, next) => {
+      await next();
+      if (
+        (c.res.headers.get('content-type') ?? '').includes(
+          'text/event-stream'
+        ) &&
+        c.res.body
+      ) {
+        const meta = (c as any).get('policyUsageMeta');
+        const tapped = tapSseUsage(
+          c.res.body,
+          (usage) => {
+            void recordObservedUsage(c, usage, meta).catch(() => {});
+          },
+          () => {}
+        );
+        c.res = new Response(tapped, {
+          status: c.res.status,
+          statusText: c.res.statusText,
+          headers: c.res.headers,
+        });
+      }
+    });
     app.post('/v1/stream', () => {
       const encoder = new TextEncoder();
       const body = new ReadableStream<Uint8Array>({

@@ -28,6 +28,8 @@ import { ConditionalRouter } from '../services/conditionalRouter';
 import { RouterError } from '../errors/RouterError';
 import { GatewayError } from '../errors/GatewayError';
 import { HookType } from '../middlewares/hooks/types';
+import { extractUsageFromJson } from '../middlewares/policyEnforcer/usage';
+import { recordObservedUsage } from '../middlewares/audit/usageAccounting';
 
 // Services
 import { CacheResponseObject, CacheService } from './services/cacheService';
@@ -447,16 +449,21 @@ export async function tryPost(
   }
 
   // Request Handler (Including retries, recursion and hooks)
-  const { mappedResponse, retryCount, createdAt, originalResponseJson } =
-    await recursiveAfterRequestHookHandler(
-      requestContext,
-      fetchOptions,
-      0,
-      hookSpan.id,
-      providerContext,
-      hooksService,
-      logObject
-    );
+  const {
+    mappedResponse,
+    mappedResponseJson,
+    retryCount,
+    createdAt,
+    originalResponseJson,
+  } = await recursiveAfterRequestHookHandler(
+    requestContext,
+    fetchOptions,
+    0,
+    hookSpan.id,
+    providerContext,
+    hooksService,
+    logObject
+  );
 
   const { response, originalResponseJson: mappedOriginalResponseJson } =
     await responseService.create({
@@ -1210,6 +1217,7 @@ export async function recursiveAfterRequestHookHandler(
   logObject: LogObjectBuilder
 ): Promise<{
   mappedResponse: Response;
+  mappedResponseJson: Record<string, any> | null;
   retryCount: number;
   createdAt: Date;
   originalResponseJson?: Record<string, any> | null;
@@ -1268,6 +1276,15 @@ export async function recursiveAfterRequestHookHandler(
     hookSpanId
   );
 
+  const usageJson = mappedResponseJson ?? originalResponseJson;
+  if (usageJson) {
+    await recordObservedUsage(
+      c,
+      extractUsageFromJson(usageJson),
+      (c as any).get('policyUsageMeta')
+    );
+  }
+
   const arhResponse = await afterRequestHookHandler(
     c,
     mappedResponse,
@@ -1312,6 +1329,7 @@ export async function recursiveAfterRequestHookHandler(
 
   return {
     mappedResponse: arhResponse,
+    mappedResponseJson,
     retryCount: lastAttempt,
     createdAt,
     originalResponseJson,

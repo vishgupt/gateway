@@ -27,7 +27,8 @@ describe('usage extraction', () => {
       },
     });
     const seen: any[] = [];
-    const reader = tapSseUsage(stream, (u) => seen.push(u)).getReader();
+    const done = jest.fn();
+    const reader = tapSseUsage(stream, (u) => seen.push(u), done).getReader();
     const out: Uint8Array[] = [];
     for (;;) {
       const { done, value } = await reader.read();
@@ -37,5 +38,27 @@ describe('usage extraction', () => {
     const decoded = out.map((c) => new TextDecoder().decode(c)).join('');
     expect(decoded).toBe(chunks.join(''));
     expect(seen[0]).toEqual({ promptTokens: 7, completionTokens: 3 });
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it('calls onDone even when no usage is present', async () => {
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode('data: {"choices":[{"delta":{"content":"hi"}}]}\n\n')
+        );
+        controller.close();
+      },
+    });
+    const seen: any[] = [];
+    const done = jest.fn();
+    const reader = tapSseUsage(stream, (u) => seen.push(u), done).getReader();
+    for (;;) {
+      const { done: finished } = await reader.read();
+      if (finished) break;
+    }
+    expect(seen).toHaveLength(0);
+    expect(done).toHaveBeenCalledTimes(1);
   });
 });

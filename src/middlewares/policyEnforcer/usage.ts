@@ -40,7 +40,8 @@ export function extractUsageFromJson(json: any): UsageTotals | null {
 
 export function tapSseUsage(
   stream: ReadableStream<Uint8Array>,
-  onUsage: (usage: UsageTotals) => void
+  onUsage: (usage: UsageTotals) => void,
+  onDone?: () => void
 ): ReadableStream<Uint8Array> {
   const decoder = new TextDecoder();
   const totals: UsageTotals = { promptTokens: 0, completionTokens: 0 };
@@ -82,6 +83,7 @@ export function tapSseUsage(
       flush() {
         processText(decoder.decode(), true);
         if (found) onUsage(totals);
+        onDone?.();
       },
     })
   );

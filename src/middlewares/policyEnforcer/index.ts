@@ -1,7 +1,8 @@
 import { Context } from 'hono';
 import { PolicyStateStore } from './stateStore';
-import { UsageTotals, extractUsageFromJson, tapSseUsage } from './usage';
 import { buildLimitExceededResponse } from './errors';
+import { registerUsageRecorder } from '../audit/usageAccounting';
+import { markAuditPolicy } from '../audit/context';
 
 export interface CompiledRuleLike {
   ruleId: string;
@@ -45,15 +46,6 @@ function counterKey(pc: PolicyContext, rule: CompiledRuleLike) {
   return `${pc.workspaceId}:${rule.scope}:${entityId}:${rule.ruleId}`;
 }
 
-function findPrice(prices: PriceEntry[], provider?: string, model?: string) {
-  if (!model) return null;
-  return (
-    prices.find((p) => p.provider === provider && p.model === model) ??
-    prices.find((p) => p.model === model) ??
-    null
-  );
-}
-
 function retrySeconds(ms?: number) {
   return ms !== undefined ? Math.ceil(ms / 1000) : undefined;
 }
@@ -82,6 +74,7 @@ export function createPolicyEnforcer(options: PolicyEnforcerOptions) {
             windowMs: MINUTE_MS,
           });
           if (!res.allowed) {
+            markAuditPolicy(c, 'rejected', rule.ruleId);
             return buildLimitExceededResponse({
               type: 'rate_limit_exceeded',
               message: 'Token rate limit exceeded',
@@ -92,6 +85,7 @@ export function createPolicyEnforcer(options: PolicyEnforcerOptions) {
           const win = rule.window === 'day' ? dayWindow(now) : monthWindow(now);
           const spent = await store.getSpend(counterKey(pc, rule), win.start);
           if (spent >= rule.limit) {
+            markAuditPolicy(c, 'rejected', rule.ruleId);
             return buildLimitExceededResponse({
               type: 'budget_exceeded',
               message: `Budget exceeded (${rule.window})`,
@@ -107,6 +101,7 @@ export function createPolicyEnforcer(options: PolicyEnforcerOptions) {
             windowMs: MINUTE_MS,
           });
           if (!res.allowed) {
+            markAuditPolicy(c, 'rejected', rule.ruleId);
             return buildLimitExceededResponse({
               type: 'rate_limit_exceeded',
               message: 'Request rate limit exceeded',
@@ -119,63 +114,46 @@ export function createPolicyEnforcer(options: PolicyEnforcerOptions) {
       return next();
     }
 
-    await next();
-
-    const meta = (c as any).get('policyUsageMeta') as
-      | { provider?: string; model?: string }
-      | undefined;
-    if (!meta) return;
-
-    const res = c.res;
-    if (res.status >= 400) return;
-    if (res.headers.get('x-portkey-cache-status') === 'HIT') return;
-
-    const record = async (usage: UsageTotals) => {
-      const tokens = usage.promptTokens + usage.completionTokens;
-      const price = findPrice(pc.prices || [], meta.provider, meta.model);
-      const cost = price
-        ? (usage.promptTokens * price.inputCostPerMillion +
-            usage.completionTokens * price.outputCostPerMillion) /
-          1e6
-        : 0;
-      const recordNow = nowFn();
-      for (const rule of pc.rules) {
-        if (rule.metric === 'tokens' && rule.window === 'minute') {
-          await store.addTokens(counterKey(pc, rule), tokens, {
-            limit: rule.limit,
-            windowMs: MINUTE_MS,
-          });
-        } else if (rule.metric === 'cost_usd' && cost > 0) {
-          const win =
-            rule.window === 'day'
-              ? dayWindow(recordNow)
-              : monthWindow(recordNow);
-          const ttlMs = Math.max(win.end - recordNow + MINUTE_MS, MINUTE_MS);
-          await store.addSpend(counterKey(pc, rule), cost, win.start, ttlMs);
-        }
-      }
-    };
-
-    const contentType = res.headers.get('content-type') ?? '';
-    if (contentType.includes('text/event-stream') && res.body) {
-      const tapped = tapSseUsage(res.body, (usage) => {
-        void record(usage).catch(() => {});
+    const hasUsageRules = pc.rules.some(
+      (rule) => rule.metric === 'tokens' || rule.metric === 'cost_usd'
+    );
+    if (hasUsageRules) {
+      registerUsageRecorder(c, async (usage, costUsd) => {
+        if (!usage) return;
+        try {
+          const tokens = usage.promptTokens + usage.completionTokens;
+          const recordNow = nowFn();
+          for (const rule of pc.rules) {
+            if (rule.metric === 'tokens' && rule.window === 'minute') {
+              await store.addTokens(counterKey(pc, rule), tokens, {
+                limit: rule.limit,
+                windowMs: MINUTE_MS,
+              });
+            } else if (rule.metric === 'cost_usd' && costUsd > 0) {
+              const win =
+                rule.window === 'day'
+                  ? dayWindow(recordNow)
+                  : monthWindow(recordNow);
+              const ttlMs = Math.max(
+                win.end - recordNow + MINUTE_MS,
+                MINUTE_MS
+              );
+              await store.addSpend(
+                counterKey(pc, rule),
+                costUsd,
+                win.start,
+                ttlMs
+              );
+            }
+          }
+        } catch {}
       });
-      c.res = new Response(tapped, {
-        status: res.status,
-        statusText: res.statusText,
-        headers: res.headers,
-      });
-    } else {
-      try {
-        const clone = res.clone();
-        const json = await clone.json();
-        const usage = extractUsageFromJson(json);
-        if (usage) await record(usage);
-      } catch {
-        // response not JSON / no usage
-      }
     }
+
+    if (pc.rules.length > 0) {
+      markAuditPolicy(c, 'allowed');
+    }
+    await next();
   };
 }
 
