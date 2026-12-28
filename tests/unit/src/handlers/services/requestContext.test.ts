@@ -321,7 +321,7 @@ describe('RequestContext', () => {
   });
 
   describe('strictOpenAiCompliance getter', () => {
-    it('should return false when header is "false"', () => {
+    it('ignores legacy strict-compliance header', () => {
       const headers = {
         [HEADER_KEYS.STRICT_OPEN_AI_COMPLIANCE]: 'false',
       };
@@ -335,7 +335,7 @@ describe('RequestContext', () => {
         0
       );
 
-      expect(context.strictOpenAiCompliance).toBe(false);
+      expect(context.strictOpenAiCompliance).toBe(true);
     });
 
     it('should return false when provider option is false', () => {
@@ -406,11 +406,8 @@ describe('RequestContext', () => {
   });
 
   describe('forwardHeaders getter', () => {
-    it('should parse forward headers from header', () => {
-      expect(requestContext.forwardHeaders).toEqual([
-        'x-custom-header',
-        'x-another-header',
-      ]);
+    it('ignores legacy forward-headers header', () => {
+      expect(requestContext.forwardHeaders).toEqual(['x-custom-header']);
     });
 
     it('should return forward headers from provider option when header not present', () => {
@@ -445,8 +442,8 @@ describe('RequestContext', () => {
   });
 
   describe('customHost getter', () => {
-    it('should return custom host from header', () => {
-      expect(requestContext.customHost).toBe('https://custom.api.com');
+    it('ignores legacy custom-host header', () => {
+      expect(requestContext.customHost).toBe('https://custom.openai.com');
     });
 
     it('should return custom host from provider option when header not present', () => {
@@ -481,8 +478,8 @@ describe('RequestContext', () => {
   });
 
   describe('requestTimeout getter', () => {
-    it('should return timeout from header as number', () => {
-      expect(requestContext.requestTimeout).toBe(45000);
+    it('ignores legacy request-timeout header', () => {
+      expect(requestContext.requestTimeout).toBe(30000);
     });
 
     it('should return timeout from provider option when header not present', () => {

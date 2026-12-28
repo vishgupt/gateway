@@ -31,7 +31,7 @@ export async function realTimeHandler(c: Context): Promise<Response> {
   try {
     const requestHeaders = Object.fromEntries(c.req.raw.headers);
 
-    const providerOptions = getRequestConfig(c, requestHeaders) as Options;
+    const providerOptions = getRequestConfig(c) as Options;
     const provider = providerOptions.provider ?? '';
     const apiConfig: ProviderAPIConfig = Providers[provider].api;
     const url = getURLForOutgoingConnection(

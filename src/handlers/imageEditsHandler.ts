@@ -14,7 +14,7 @@ export async function imageEditsHandler(c: Context): Promise<Response> {
   try {
     let request = await c.req.raw.formData();
     let requestHeaders = Object.fromEntries(c.req.raw.headers);
-    const camelCaseConfig = getRequestConfig(c, requestHeaders);
+    const camelCaseConfig = getRequestConfig(c);
 
     const tryTargetsResponse = await tryTargetsRecursively(
       c,

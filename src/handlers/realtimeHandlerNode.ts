@@ -13,7 +13,7 @@ export async function realTimeHandlerNode(
   try {
     let incomingWebsocket: WSContext<unknown> | null = null;
     const requestHeaders = Object.fromEntries(c.req.raw.headers);
-    const camelCaseConfig = getRequestConfig(c, requestHeaders);
+    const camelCaseConfig = getRequestConfig(c);
 
     const provider = camelCaseConfig?.provider ?? '';
     const apiConfig: ProviderAPIConfig = Providers[provider].api;

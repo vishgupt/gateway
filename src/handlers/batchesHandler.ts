@@ -7,7 +7,7 @@ function batchesHandler(endpoint: endpointStrings, method: 'POST' | 'GET') {
     try {
       let requestHeaders = Object.fromEntries(c.req.raw.headers);
       let request = endpoint === 'createBatch' ? await c.req.json() : {};
-      const camelCaseConfig = getRequestConfig(c, requestHeaders);
+      const camelCaseConfig = getRequestConfig(c);
       const tryTargetsResponse = await tryTargetsRecursively(
         c,
         camelCaseConfig ?? {},

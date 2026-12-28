@@ -350,7 +350,7 @@ export const BedrockUploadFileRequestHandler: RequestHandler<
         JSON.stringify({
           status: 'failure',
           message:
-            'Please make sure you have x-portkey-aws-s3-bucket and x-portkey-aws-bedrock-model headers provided.',
+            'Please configure aws S3 bucket and bedrock model in control-plane provider settings.',
         }),
         {
           status: 400,
@@ -384,8 +384,8 @@ export const BedrockUploadFileRequestHandler: RequestHandler<
       c
     );
 
-    const purpose = c.req.header(`x-${POWERED_BY}-file-purpose`) ?? 'batch';
-    const modelType = requestHeaders[`x-${POWERED_BY}-model-type`];
+    const purpose = 'batch';
+    const modelType = 'chat';
 
     if (!awsBedrockModel || !awsS3Bucket)
       throw new Error(

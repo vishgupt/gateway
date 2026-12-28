@@ -1,4 +1,3 @@
-import { constructConfigFromRequestHeaders } from '../../handlers/handlerUtils';
 import { transformUsingProviderConfig } from '../../services/transformToProviderRequest';
 import { Options } from '../../types/requestBody';
 import { ProviderConfig } from '../types';
@@ -37,14 +36,13 @@ export const AzureOpenAICreateBatchConfig: ProviderConfig = {
 
 export const AzureOpenAICreateBatchRequestTransform = (
   requestBody: any,
-  requestHeaders: Record<string, string>
+  requestHeaders: Record<string, string>,
+  providerOptions: Options
 ) => {
-  const providerOptions = constructConfigFromRequestHeaders(requestHeaders);
-
   const baseConfig = transformUsingProviderConfig(
     AzureOpenAICreateBatchConfig,
     requestBody,
-    providerOptions as Options
+    providerOptions
   );
 
   const finalBody = {

@@ -97,14 +97,7 @@ export class RequestContext {
   }
 
   get strictOpenAiCompliance(): boolean {
-    const headerKey = HEADER_KEYS.STRICT_OPEN_AI_COMPLIANCE;
-    if (
-      this.requestHeaders[headerKey] === 'false' ||
-      this.providerOption.strictOpenAiCompliance === false
-    ) {
-      return false;
-    }
-    return true;
+    return this.providerOption.strictOpenAiCompliance !== false;
   }
 
   get metadata(): Record<string, string> {
@@ -116,28 +109,15 @@ export class RequestContext {
   }
 
   get forwardHeaders(): string[] {
-    const headerKey = HEADER_KEYS.FORWARD_HEADERS;
-    return (
-      this.requestHeaders[headerKey]?.split(',').map((h) => h.trim()) ||
-      this.providerOption.forwardHeaders ||
-      []
-    );
+    return this.providerOption.forwardHeaders ?? [];
   }
 
   get customHost(): string {
-    return (
-      this.requestHeaders[HEADER_KEYS.CUSTOM_HOST] ||
-      this.providerOption.customHost ||
-      ''
-    );
+    return this.providerOption.customHost || '';
   }
 
   get requestTimeout(): number | null {
-    const headerKey = HEADER_KEYS.REQUEST_TIMEOUT;
-    const base =
-      Number(this.requestHeaders[headerKey]) ||
-      this.providerOption.requestTimeout ||
-      null;
+    const base = this.providerOption.requestTimeout ?? null;
     const cap = (this.honoContext.get('gatewaySettings' as any) as any)
       ?.request_timeout_ms;
     if (typeof cap === 'number' && cap > 0) {
