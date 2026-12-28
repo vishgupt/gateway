@@ -214,11 +214,14 @@ function createHookResponse(
     }),
   };
 
-  return new Response(JSON.stringify(responseBody), {
-    status: options.status || baseResponse.status,
-    statusText: options.statusText || baseResponse.statusText,
-    headers: options.headers || baseResponse.headers,
-  });
+  return {
+    response: new Response(JSON.stringify(responseBody), {
+      status: options.status || baseResponse.status,
+      statusText: options.statusText || baseResponse.statusText,
+      headers: options.headers || baseResponse.headers,
+    }),
+    responseJson: responseBody as Record<string, any>,
+  };
 }
 
 export async function afterRequestHookHandler(
@@ -227,7 +230,10 @@ export async function afterRequestHookHandler(
   responseJSON: any,
   hookSpanId: string,
   retryAttemptsMade: number
-): Promise<Response> {
+): Promise<{
+  response: Response;
+  responseJson: Record<string, any> | null;
+}> {
   try {
     const hooksManager = c.get('hooksManager');
 
@@ -268,14 +274,17 @@ export async function afterRequestHookHandler(
         response.status === 200
       ) {
         // This should not be a major performance bottleneck as it is just copying the headers and using the body as is.
-        return new Response(response.body, {
-          ...response,
-          status: 246,
-          statusText: 'Hooks failed',
-          headers: response.headers,
-        });
+        return {
+          response: new Response(response.body, {
+            ...response,
+            status: 246,
+            statusText: 'Hooks failed',
+            headers: response.headers,
+          }),
+          responseJson: null,
+        };
       }
-      return response;
+      return { response, responseJson: responseJSON ?? null };
     }
 
     if (shouldDeny) {
@@ -303,6 +312,6 @@ export async function afterRequestHookHandler(
     return createHookResponse(response, responseData, hooksResult);
   } catch (err) {
     console.error('afterRequestHookHandler error: ', err);
-    return response;
+    return { response, responseJson: responseJSON ?? null };
   }
 }

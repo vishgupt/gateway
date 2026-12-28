@@ -505,7 +505,7 @@ export async function tryPost(
       requestParams: requestContext.params,
       transformedBody: requestContext.transformedRequestBody,
       providerUrl:
-        (requestContext.providerOption as any).rubeusURL ??
+        (requestContext.providerOption as any)?.rubeusURL ??
         requestContext.requestURL,
       cacheMode: requestContext.cacheConfig.mode,
       cacheMaxAge: requestContext.cacheConfig.maxAge,
@@ -1307,13 +1307,14 @@ export async function recursiveAfterRequestHookHandler(
     mapped_response_body: mappedResponseJson,
   });
 
-  const arhResponse = await afterRequestHookHandler(
-    c,
-    mappedResponse,
-    mappedResponseJson,
-    hookSpanId,
-    retryAttemptsMade
-  );
+  const { response: arhResponse, responseJson: finalResponseJson } =
+    await afterRequestHookHandler(
+      c,
+      mappedResponse,
+      mappedResponseJson,
+      hookSpanId,
+      retryAttemptsMade
+    );
 
   const remainingRetryCount =
     (retry?.attempts || 0) - (retryCount || 0) - retryAttemptsMade;
@@ -1355,7 +1356,7 @@ export async function recursiveAfterRequestHookHandler(
 
   return {
     mappedResponse: arhResponse,
-    mappedResponseJson,
+    mappedResponseJson: finalResponseJson,
     retryCount: lastAttempt,
     createdAt,
     originalResponseJson,

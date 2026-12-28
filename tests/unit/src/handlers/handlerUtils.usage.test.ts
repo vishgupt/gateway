@@ -79,11 +79,19 @@ async function runScenario(opts: { attempts: Attempt[]; retryConfig?: any }) {
   mockAfterRequestHookHandler.mockImplementation(
     async (_c: any, mappedResponse: Response) => {
       const attempt = attempts[hookIndex++];
-      if (attempt.afterStatus === undefined) return mappedResponse;
-      return new Response(mappedResponse.body, {
-        status: attempt.afterStatus,
-        headers: mappedResponse.headers,
-      });
+      if (attempt.afterStatus === undefined) {
+        return {
+          response: mappedResponse,
+          responseJson: attempt.responseJson ?? null,
+        };
+      }
+      return {
+        response: new Response(mappedResponse.body, {
+          status: attempt.afterStatus,
+          headers: mappedResponse.headers,
+        }),
+        responseJson: attempt.responseJson ?? null,
+      };
     }
   );
 
