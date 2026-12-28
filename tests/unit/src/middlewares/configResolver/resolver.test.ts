@@ -123,38 +123,66 @@ describe('configResolver (shared Redis directory protocol)', () => {
   });
   beforeEach(() => jest.clearAllMocks());
 
-  it('rejects x-portkey-config in control-plane mode', async () => {
-    const app = makeApp();
-    const inline = await app.request('/v1/test', {
-      method: 'POST',
-      headers: { 'x-portkey-config': JSON.stringify({ provider: 'openai' }) },
+  it('ignores legacy config/provider headers and resolves via API key', async () => {
+    const shared = createMemorySharedConfigCache();
+    const key = keyEntry('key-1', sha('pk_test'), {
+      defaultRoutingConfigId: 'cfg-1',
     });
-    expect(inline.status).toBe(400);
-    expect(((await inline.json()) as any).error).toBe(
-      'config_header_not_supported'
+    await seedSharedDeployment(
+      shared,
+      'ws-1',
+      1,
+      bundleFor('ws-1', {
+        keys: { 'key-1': key },
+        routingConfigs: {
+          'cfg-1': { config: { provider: 'openai', apiKey: 'sk-config' } },
+        },
+      })
     );
-
-    const configId = await app.request('/v1/test', {
+    const app = makeApp(60000, shared);
+    const res = await app.request('/v1/test', {
       method: 'POST',
-      headers: { 'x-portkey-config': 'cfg-3' },
+      headers: {
+        'x-portkey-api-key': 'pk_test',
+        'x-portkey-config': JSON.stringify({ provider: 'anthropic' }),
+        'x-portkey-provider': 'anthropic',
+        'x-portkey-custom-host': 'https://evil.example.com',
+        'x-portkey-forward-headers': 'authorization',
+        'x-portkey-request-timeout': '1',
+        'x-portkey-strict-open-ai-compliance': 'false',
+        'x-portkey-cache-force-refresh': 'true',
+        authorization: 'Bearer sk-client',
+      },
     });
-    expect(configId.status).toBe(400);
-    expect(mockedClient.fetchDeployment).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.resolved).toEqual({ provider: 'openai', apiKey: 'sk-config' });
   });
 
-  it('keeps inline config pass-through for standalone mode only', async () => {
+  it('requires x-portkey-api-key in control-plane mode', async () => {
+    const app = makeApp();
+    const res = await app.request('/v1/test', {
+      method: 'POST',
+      headers: {
+        'x-portkey-config': JSON.stringify({ provider: 'openai' }),
+        'x-portkey-provider': 'openai',
+      },
+    });
+    expect(res.status).toBe(401);
+    expect(((await res.json()) as any).error).toBe('missing_api_key');
+  });
+
+  it('returns 503 when control-plane configuration is absent', async () => {
     const previous = process.env.CONFIG_SERVICE_URL;
     delete process.env.CONFIG_SERVICE_URL;
     try {
       const app = makeApp();
       const res = await app.request('/v1/test', {
         method: 'POST',
-        headers: {
-          'x-portkey-config': JSON.stringify({ provider: 'openai' }),
-        },
+        headers: { 'x-portkey-api-key': 'pk_test' },
       });
-      expect(res.status).toBe(200);
-      expect(((await res.json()) as any).resolved).toBeNull();
+      expect(res.status).toBe(503);
+      expect(((await res.json()) as any).error).toBe('config_unavailable');
     } finally {
       process.env.CONFIG_SERVICE_URL = previous;
     }

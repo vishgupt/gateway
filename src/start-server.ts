@@ -9,6 +9,7 @@ import { realTimeHandlerNode } from './handlers/realtimeHandlerNode';
 import { requestValidator } from './middlewares/requestValidator';
 import conf from '../conf.json';
 import { getDefaultAuditEmitter } from './middlewares/audit';
+import { loadPublicKeys } from './middlewares/configResolver/protocol';
 import {
   adminAuthLoginHandler,
   adminAuthSessionStatusHandler,
@@ -25,6 +26,25 @@ const hasAdminTokenKey = Object.prototype.hasOwnProperty.call(
   conf || {},
   'admin_token'
 );
+
+function assertControlPlaneStartupConfig(): void {
+  if (!process.env.CONFIG_SERVICE_URL?.trim()) {
+    console.error('CONFIG_SERVICE_URL is required');
+    process.exit(1);
+  }
+  if (!process.env.MANIFEST_PUBLIC_KEYS?.trim()) {
+    console.error('MANIFEST_PUBLIC_KEYS is required');
+    process.exit(1);
+  }
+  try {
+    loadPublicKeys();
+  } catch (err: any) {
+    console.error(err?.message ?? err);
+    process.exit(1);
+  }
+}
+
+assertControlPlaneStartupConfig();
 
 // Setup static file serving only if not in headless mode
 if (

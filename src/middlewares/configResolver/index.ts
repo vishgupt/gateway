@@ -61,19 +61,17 @@ export function createConfigResolver(options: ResolverOptions = {}) {
 
   const middleware = async (c: Context, next: any) => {
     const headers = Object.fromEntries(c.req.raw.headers);
-    const configHeader = headers[HEADER_KEYS.CONFIG];
     const apiKey = headers[HEADER_KEYS.API_KEY];
 
     const baseUrl = getEnv(c, 'CONFIG_SERVICE_URL');
-    if (!baseUrl) return next();
-    if (configHeader) {
-      markAuditFailure(c, 'config_rejected', 'config_header_not_supported');
-      return c.json(
-        { status: 'failure', error: 'config_header_not_supported' },
-        400
-      );
+    if (!baseUrl) {
+      markAuditFailure(c, 'config_rejected', 'config_unavailable');
+      return c.json({ status: 'failure', error: 'config_unavailable' }, 503);
     }
-    if (!apiKey) return next();
+    if (!apiKey) {
+      markAuditFailure(c, 'auth_rejected', 'missing_api_key');
+      return c.json({ status: 'failure', error: 'missing_api_key' }, 401);
+    }
 
     const ctx: SyncContext = {
       baseUrl,

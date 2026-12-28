@@ -94,15 +94,14 @@ describe('audit event builder', () => {
     );
     expect(preferred.traceId).toBe('gateway-trace.1:2');
 
-    const fallback = createAuditState(
+    const legacyFallback = createAuditState(
       context('http://localhost/v1/chat/completions', {
         traceparent: '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01',
+        'x-trace-id': 'legacy-trace',
       }),
       () => 1000
     );
-    expect(fallback.traceId).toBe(
-      '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01'
-    );
+    expect(legacyFallback.traceId).toBeNull();
 
     const invalid = createAuditState(
       context('http://localhost/v1/chat/completions', {

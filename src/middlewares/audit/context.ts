@@ -69,12 +69,7 @@ export function createAuditState(
   const state: AuditContextState = {
     eventId: randomUUID(),
     requestId: sanitizeRequestId(headers.get('x-request-id') ?? undefined),
-    traceId: sanitizeTraceId(
-      headers.get('x-portkey-trace-id') ??
-        headers.get('x-trace-id') ??
-        headers.get('traceparent') ??
-        undefined
-    ),
+    traceId: sanitizeTraceId(headers.get('x-portkey-trace-id') ?? undefined),
     startedAt: now(),
     method: c.req.method,
     endpoint: url.pathname,

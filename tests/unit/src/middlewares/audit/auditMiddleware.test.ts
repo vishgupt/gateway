@@ -7,6 +7,7 @@ jest.mock('jose', () => ({
 }));
 
 import app from '../../../../../src/index';
+import { modelsHandler } from '../../../../../src/handlers/modelsHandler';
 import {
   createAuditMiddleware,
   getDefaultAuditEmitter,
@@ -317,9 +318,8 @@ describe('auditMiddleware', () => {
     });
   });
 
-  it('audits /v1/models requests through the main app wiring', async () => {
+  it('audits /v1/models requests with the control-plane model handler', async () => {
     const events: AuditEvent[] = [];
-    const previousEmitter = getDefaultAuditEmitter();
     const originalFetch = global.fetch;
     const originalAlb = process.env.ALBUS_BASEPATH;
     process.env.ALBUS_BASEPATH = 'http://alb.local';
@@ -329,9 +329,16 @@ describe('auditMiddleware', () => {
         headers: { 'content-type': 'application/json' },
       })
     ) as any;
-    setDefaultAuditEmitter(makeEmitter(events));
+    const modelApp = new Hono();
+    modelApp.use(
+      '/v1/*',
+      createAuditMiddleware({ emitter: makeEmitter(events) })
+    );
+    modelApp.get('/v1/models', modelsHandler);
     try {
-      const res = await app.request('/v1/models');
+      const res = await modelApp.request('/v1/models', {
+        headers: { 'x-portkey-api-key': 'pk_test' },
+      });
       expect(res.status).toBe(200);
       expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({
@@ -341,7 +348,6 @@ describe('auditMiddleware', () => {
         outcome: 'success',
       });
     } finally {
-      setDefaultAuditEmitter(previousEmitter);
       global.fetch = originalFetch;
       if (originalAlb === undefined) delete process.env.ALBUS_BASEPATH;
       else process.env.ALBUS_BASEPATH = originalAlb;

@@ -175,15 +175,15 @@ app.use('*', prettyJSON());
 // Audit all /v1 requests before route handlers, including /v1/models
 app.use('/v1/*', auditMiddleware);
 
-// Support the /v1/models endpoint
-app.get('/v1/models', modelsHandler);
-
 // Use hooks middleware for all routes
 app.use('*', hooks);
 
 app.use('/v1/*', configResolver);
 app.use('/v1/*', enforcementGuard);
 app.use('/v1/*', policyEnforcer);
+
+// Support the /v1/models endpoint under control-plane auth/config resolution
+app.get('/v1/models', modelsHandler);
 
 if (conf.cache === true) {
   app.use('*', memoryCache());
