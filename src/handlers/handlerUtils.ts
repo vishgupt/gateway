@@ -380,6 +380,9 @@ export async function tryPost(
   if (transformedBody) {
     requestContext.params = hookSpan.getContext().request.json;
   }
+  captureAuditDebug(c, {
+    transformed_request: transformedBody ?? requestContext.params,
+  });
 
   // Attach the body of the request
   if (!providerContext.hasRequestHandler(requestContext)) {
@@ -500,7 +503,12 @@ export async function tryPost(
     statusCode: response.status,
   });
 
-  if (!requestContext.isStreaming) {
+  const cacheableResponse =
+    response.status >= 200 &&
+    response.status < 300 &&
+    response.status !== 246 &&
+    response.headers.get('x-portkey-cache-status') !== 'HIT';
+  if (!requestContext.isStreaming && cacheableResponse) {
     c.set('cacheWriteMeta', {
       requestParams: requestContext.params,
       transformedBody: requestContext.transformedRequestBody,

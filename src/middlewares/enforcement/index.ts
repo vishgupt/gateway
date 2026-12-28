@@ -1,4 +1,5 @@
 import { Context } from 'hono';
+import { markAuditFailure } from '../audit/context';
 
 export const enforcementGuard = async (c: Context, next: any) => {
   const gatewaySettings = ((c as any).get('gatewaySettings') ?? {}) as Record<
@@ -6,6 +7,7 @@ export const enforcementGuard = async (c: Context, next: any) => {
     any
   >;
   if (gatewaySettings.gateway_lockout === true) {
+    markAuditFailure(c, 'config_rejected', 'workspace_locked');
     return c.json(
       {
         error: {

@@ -1,0 +1,57 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
+function read(path: string): string {
+  return readFileSync(join(process.cwd(), path), 'utf8');
+}
+
+describe('logging pipeline deployment contract', () => {
+  it('keeps ClickHouse schema compatible with emitted booleans and numeric costs', () => {
+    const sql = read('docker/logging/clickhouse/init.sql');
+    expect(sql).toContain('stream Bool');
+    expect(sql).toContain('usage_available Bool');
+    expect(sql).toContain('truncated Bool');
+    expect(sql).toContain('cost_usd Float64');
+    expect(sql).not.toMatch(/stream UInt8/);
+    expect(sql).not.toMatch(/cost_usd Decimal/);
+    expect(sql).toContain('gateway_audit.kafka_ingest_errors');
+    expect(sql).toContain('gateway_debug.kafka_ingest_errors');
+    expect(sql).toContain('redaction_version UInt16');
+  });
+
+  it('configures the Vector collector for routing, validation, redaction, metadata and durable Kafka delivery', () => {
+    const vector = read('docker/logging/vector/vector.yaml');
+    expect(vector).toContain('type: docker_logs');
+    expect(vector).toContain('- com.docker.compose.service=data-plane');
+    expect(vector).toContain('validate_event');
+    expect(vector).toContain('missing_required_fields');
+    expect(vector).toContain('audit_projection');
+    expect(vector).toContain('debug_projection');
+    expect(vector).toContain('malformed_projection');
+    expect(vector).toContain('collector_version');
+    expect(vector).toContain('key_field: event_id');
+    expect(vector).toContain('librdkafka_options:');
+    expect(vector).toContain('acks: all');
+    expect(vector).toContain('type: disk');
+    expect(vector).toContain('gateway.api.dlq');
+    expect(vector).toContain('tests:');
+  });
+
+  it('uses a failing smoke assertion and exercises audit, debug, data-plane and malformed paths', () => {
+    const script = read('docker/scripts/test-logging-pipeline.sh');
+    expect(script).toContain('throwIf(count() = 0');
+    expect(script).toContain('gateway.api.audit');
+    expect(script).toContain('gateway.api.debug');
+    expect(script).toContain('gateway_audit.kafka_ingest_errors');
+    expect(script).toContain('gateway_debug.kafka_ingest_errors');
+    expect(script).toContain('/v1/chat/completions');
+    expect(script).not.toContain('2026-01-01T00:00:00.000Z');
+  });
+
+  it('waits for Kafka topic initialization before starting ClickHouse', () => {
+    const compose = read('docker-compose.control-plane.yml');
+    const clickhouse = compose.slice(compose.indexOf('  clickhouse:'));
+    expect(clickhouse).toContain('kafka-init:');
+    expect(clickhouse).toContain('condition: service_completed_successfully');
+  });
+});

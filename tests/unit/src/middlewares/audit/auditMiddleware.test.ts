@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
 
 jest.mock('jose', () => ({
   jwtVerify: jest.fn(),
@@ -12,6 +13,7 @@ import {
   setDefaultAuditEmitter,
 } from '../../../../../src/middlewares/audit';
 import type { AuditEvent } from '../../../../../src/middlewares/audit/types';
+import { enforcementGuard } from '../../../../../src/middlewares/enforcement';
 import {
   markAuditFailure,
   markAuditPolicy,
@@ -209,7 +211,72 @@ describe('auditMiddleware', () => {
     expect(events[0]).toMatchObject({
       stream: true,
       outcome: 'aborted',
+      error_code: 'client_aborted',
       status_code: 200,
+    });
+  });
+
+  it('classifies hook failure status 246 as policy_rejected with hooks_failed', async () => {
+    for (const status of [246, 446]) {
+      const events: AuditEvent[] = [];
+      const emitter = makeEmitter(events);
+      const app = new Hono();
+      app.use('/v1/*', createAuditMiddleware({ emitter }));
+      app.post(
+        '/v1/hooks',
+        (c) =>
+          new Response(JSON.stringify({ error: 'hooks_failed' }), { status })
+      );
+      const res = await app.request('/v1/hooks', { method: 'POST' });
+      expect(res.status).toBe(status);
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({
+        status_code: status,
+        outcome: 'policy_rejected',
+        error_code: 'hooks_failed',
+      });
+    }
+  });
+
+  it('classifies enforcement workspace lockout as config_rejected', async () => {
+    const events: AuditEvent[] = [];
+    const emitter = makeEmitter(events);
+    const app = new Hono();
+    app.use('/v1/*', createAuditMiddleware({ emitter }));
+    app.use('/v1/*', async (c, next) => {
+      (c as any).set('gatewaySettings', { gateway_lockout: true });
+      await next();
+    });
+    app.use('/v1/*', enforcementGuard);
+    app.post('/v1/test', (c) => c.json({ ok: true }));
+    const res = await app.request('/v1/test', { method: 'POST' });
+    expect(res.status).toBe(503);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      status_code: 503,
+      outcome: 'config_rejected',
+      error_code: 'workspace_locked',
+    });
+  });
+
+  it('uses HTTPException status and classification instead of 500/provider_error', async () => {
+    const events: AuditEvent[] = [];
+    const emitter = makeEmitter(events);
+    const app = new Hono();
+    app.onError((err, c) =>
+      err instanceof HTTPException ? err.getResponse() : c.text('error', 500)
+    );
+    app.use('/v1/*', createAuditMiddleware({ emitter }));
+    app.post('/v1/http-error', () => {
+      throw new HTTPException(400, { message: 'bad request' });
+    });
+    const res = await app.request('/v1/http-error', { method: 'POST' });
+    expect(res.status).toBe(400);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      status_code: 400,
+      outcome: 'client_error',
+      error_code: 'request_invalid',
     });
   });
 
@@ -278,6 +345,41 @@ describe('auditMiddleware', () => {
       global.fetch = originalFetch;
       if (originalAlb === undefined) delete process.env.ALBUS_BASEPATH;
       else process.env.ALBUS_BASEPATH = originalAlb;
+    }
+  });
+  it('exposes logging pipeline metrics separately from main health', async () => {
+    const previousEmitter = getDefaultAuditEmitter();
+    setDefaultAuditEmitter({
+      emit: () => {},
+      flush: async () => {},
+      close: async () => {},
+      getMetrics: () => ({
+        enqueued: 3,
+        written: 2,
+        droppedDebug: 1,
+        droppedAudit: 0,
+        serializationErrors: 0,
+        queueDepth: 1,
+      }),
+    });
+    try {
+      const health = await app.request('/health');
+      expect(health.status).toBe(200);
+      const res = await app.request('/health/logging');
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        ok: false,
+        status: 'degraded',
+        metrics: {
+          enqueued: 3,
+          written: 2,
+          droppedDebug: 1,
+          droppedAudit: 0,
+          queueDepth: 1,
+        },
+      });
+    } finally {
+      setDefaultAuditEmitter(previousEmitter);
     }
   });
 });

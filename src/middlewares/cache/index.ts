@@ -95,6 +95,9 @@ export const memoryCache = () => {
     await next();
     const meta = c.get('cacheWriteMeta') as CacheWriteMeta | undefined;
     if (!meta || meta.cacheMode !== 'simple' || !meta.responseJson) return;
+    const status = c.res?.status ?? 500;
+    if (status < 200 || status >= 300 || status === 246) return;
+    if (c.res?.headers?.get('x-portkey-cache-status') === 'HIT') return;
     await putInCache(
       null,
       null,

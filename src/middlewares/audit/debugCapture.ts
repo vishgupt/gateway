@@ -54,13 +54,6 @@ function ensureDebug(
   return state.debug;
 }
 
-function serializeFullField(value: unknown, headers: boolean): string {
-  const prepared = headers
-    ? redactHeaders(value as Record<string, string | undefined>)
-    : value;
-  return serializeDebugValue(prepared, Number.POSITIVE_INFINITY).value;
-}
-
 function fieldKeyOverhead(key: string): number {
   return 1 + Buffer.byteLength(JSON.stringify(key)) + 1;
 }
@@ -79,29 +72,6 @@ function basePayloadBytesWithoutField(
   return Buffer.byteLength(JSON.stringify(clone));
 }
 
-function buildTruncatedFieldValue(
-  key: string,
-  fullValue: string,
-  remainingContribution: number
-): string | undefined {
-  const maxEscapedValueBytes = remainingContribution - fieldKeyOverhead(key);
-  if (maxEscapedValueBytes <= 0) return undefined;
-  const wrap = (preview: string) =>
-    JSON.stringify({ truncated: true, preview });
-  const fits = (candidate: string) =>
-    Buffer.byteLength(JSON.stringify(candidate)) <= maxEscapedValueBytes;
-  if (!fits(wrap(''))) return undefined;
-
-  let low = 0;
-  let high = fullValue.length;
-  while (low < high) {
-    const mid = Math.ceil((low + high) / 2);
-    if (fits(wrap(fullValue.slice(0, mid)))) low = mid;
-    else high = mid - 1;
-  }
-  return wrap(fullValue.slice(0, low));
-}
-
 function setField(
   debug: AuditDebugPayload,
   key: keyof Omit<
@@ -112,27 +82,43 @@ function setField(
   headers = false
 ): void {
   if (value === undefined) return;
-  const fullValue = serializeFullField(value, headers);
+  const prepared = headers
+    ? redactHeaders(value as Record<string, string | undefined>)
+    : value;
   const baseBytes = basePayloadBytesWithoutField(debug, key, debug.truncated);
-  const remaining = MAX_DEBUG_BYTES - baseBytes;
-  if (fieldContributionBytes(key, fullValue) <= remaining) {
-    debug[key] = fullValue;
-    return;
-  }
-
-  debug.truncated = true;
-  const truncatedBaseBytes = basePayloadBytesWithoutField(debug, key, true);
-  const truncatedRemaining = MAX_DEBUG_BYTES - truncatedBaseBytes;
-  const truncatedValue = buildTruncatedFieldValue(
+  const remainingContribution = MAX_DEBUG_BYTES - baseBytes;
+  const minimumContribution = fieldContributionBytes(
     key,
-    fullValue,
-    truncatedRemaining
+    JSON.stringify({ truncated: true })
   );
-  if (truncatedValue === undefined) {
+  if (remainingContribution < minimumContribution) {
+    debug.truncated = true;
     delete debug[key];
     return;
   }
-  debug[key] = truncatedValue;
+
+  let budget = Math.max(1, remainingContribution);
+  let result = serializeDebugValue(prepared, budget);
+  let contribution = fieldContributionBytes(key, result.value);
+  let attempts = 0;
+  while (contribution > remainingContribution && attempts < 8) {
+    const ratio = remainingContribution / contribution;
+    const nextBudget = Math.max(1, Math.floor(budget * Math.min(0.9, ratio)));
+    if (nextBudget >= budget) break;
+    budget = nextBudget;
+    result = serializeDebugValue(prepared, budget);
+    contribution = fieldContributionBytes(key, result.value);
+    attempts++;
+  }
+
+  if (contribution > remainingContribution) {
+    debug.truncated = true;
+    delete debug[key];
+    return;
+  }
+
+  if (result.truncated) debug.truncated = true;
+  debug[key] = result.value;
 }
 
 export function captureAuditDebug(c: Context, patch: DebugCapturePatch): void {

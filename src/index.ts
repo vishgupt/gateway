@@ -16,10 +16,11 @@ import { requestValidator } from './middlewares/requestValidator';
 import { hooks } from './middlewares/hooks';
 import { memoryCache } from './middlewares/cache';
 import { configResolver, defaultSyncer } from './middlewares/configResolver';
-import { auditMiddleware } from './middlewares/audit';
+import { auditMiddleware, getLoggingPipelineHealth } from './middlewares/audit';
 import {
   policyEnforcer,
   setDefaultPolicyStateStore,
+  closeDefaultPolicyStateStore,
 } from './middlewares/policyEnforcer';
 import { enforcementGuard } from './middlewares/enforcement';
 
@@ -46,7 +47,11 @@ import modelResponsesHandler from './handlers/modelResponsesHandler';
 import { logger } from './apm';
 // Config
 import conf from '../conf.json';
-import { createCacheBackendsRedis } from './shared/services/cache';
+import {
+  createCacheBackendsRedis,
+  closeCacheBackends,
+} from './shared/services/cache';
+import { closeSharedConfigCache } from './middlewares/configResolver/sharedCache';
 
 // Create a new Hono server instance
 const app = new Hono();
@@ -65,6 +70,8 @@ if (runtime === 'node' && process.env.REDIS_CONNECTION_STRING) {
     .catch(() => {});
 }
 
+let stopWorkspacePoller: (() => void) | null = null;
+
 if (runtime === 'node' && process.env.CONFIG_SERVICE_URL) {
   Promise.all([
     import('./middlewares/configResolver/protocol').then(
@@ -75,7 +82,7 @@ if (runtime === 'node' && process.env.CONFIG_SERVICE_URL) {
     import('./middlewares/configResolver/poller').then(
       ({ startWorkspacePoller }) => {
         import('./middlewares/configResolver').then(({ defaultSyncer }) => {
-          startWorkspacePoller({
+          stopWorkspacePoller = startWorkspacePoller({
             syncer: defaultSyncer,
             ctx: {
               baseUrl: process.env.CONFIG_SERVICE_URL as string,
@@ -90,6 +97,16 @@ if (runtime === 'node' && process.env.CONFIG_SERVICE_URL) {
     console.error(err?.message ?? err);
     process.exit(1);
   });
+}
+
+export async function closeRuntimeResources(): Promise<void> {
+  stopWorkspacePoller?.();
+  stopWorkspacePoller = null;
+  await Promise.allSettled([
+    closeSharedConfigCache(),
+    closeDefaultPolicyStateStore(),
+    closeCacheBackends(),
+  ]);
 }
 /**
  * Middleware that conditionally applies compression middleware based on the runtime.
@@ -149,6 +166,8 @@ app.get('/health', async (c) => {
   }
   return c.json({ ok: true, status: 'ok', directoryReady: true });
 });
+
+app.get('/health/logging', (c) => c.json(getLoggingPipelineHealth()));
 
 // Use prettyJSON middleware for all routes
 app.use('*', prettyJSON());

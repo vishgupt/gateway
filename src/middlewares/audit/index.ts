@@ -1,7 +1,8 @@
 import { Context } from 'hono';
+import { HTTPException } from 'hono/http-exception';
 import { createAuditState, markAuditFailure } from './context';
 import { buildAuditEvent } from './eventBuilder';
-import { AuditEmitter, createAuditEmitter } from './emitter';
+import { AuditEmitter, EmitterMetrics, createAuditEmitter } from './emitter';
 import { recordObservedUsage } from './usageAccounting';
 import { tapSseUsage } from '../policyEnforcer/usage';
 import {
@@ -9,7 +10,37 @@ import {
   captureAuditDebugStream,
 } from './debugCapture';
 
-let defaultEmitter: AuditEmitter = createAuditEmitter();
+let lastDropLogAt = 0;
+let droppedSinceLog = 0;
+
+function reportEmitterDrop(
+  event: ReturnType<typeof buildAuditEvent>,
+  kind: 'debug' | 'audit'
+): void {
+  droppedSinceLog++;
+  const now = Date.now();
+  if (lastDropLogAt !== 0 && now - lastDropLogAt < 1000) return;
+  lastDropLogAt = now;
+  const count = droppedSinceLog;
+  droppedSinceLog = 0;
+  try {
+    console.error(
+      JSON.stringify({
+        level: 'warn',
+        component: 'audit_emitter',
+        event: 'event_dropped',
+        kind,
+        dropped: count,
+        event_id: event.event_id,
+        event_type: event.event_type,
+      })
+    );
+  } catch {}
+}
+
+let defaultEmitter: AuditEmitter = createAuditEmitter({
+  onDrop: reportEmitterDrop,
+});
 
 export function setDefaultAuditEmitter(emitter: AuditEmitter): void {
   defaultEmitter = emitter;
@@ -17,6 +48,65 @@ export function setDefaultAuditEmitter(emitter: AuditEmitter): void {
 
 export function getDefaultAuditEmitter(): AuditEmitter {
   return defaultEmitter;
+}
+
+export interface LoggingPipelineHealth {
+  ok: boolean;
+  status: 'ok' | 'degraded';
+  metrics: EmitterMetrics;
+}
+
+export function getLoggingPipelineHealth(): LoggingPipelineHealth {
+  const metrics = getDefaultAuditEmitter().getMetrics();
+  const degraded =
+    metrics.droppedAudit > 0 ||
+    metrics.droppedDebug > 0 ||
+    metrics.serializationErrors > 0;
+  return {
+    ok: !degraded,
+    status: degraded ? 'degraded' : 'ok',
+    metrics,
+  };
+}
+
+function classifyDefaultOutcome(state: {
+  statusCode: number | null;
+  outcome: ReturnType<typeof createAuditState>['outcome'];
+  errorCode: string | null;
+}): void {
+  const status = state.statusCode ?? 0;
+  if (!state.outcome) {
+    if (status === 246 || status === 446) {
+      state.outcome = 'policy_rejected';
+    } else if (status >= 200 && status < 400) {
+      state.outcome = 'success';
+    } else if (status === 401 || status === 403) {
+      state.outcome = 'auth_rejected';
+    } else if (status >= 500) {
+      state.outcome = 'provider_error';
+    } else {
+      state.outcome = 'client_error';
+    }
+  }
+  if (state.errorCode) return;
+  if (status === 246 || status === 446) {
+    state.errorCode = 'hooks_failed';
+    return;
+  }
+  if (status < 400) return;
+  if (state.outcome === 'auth_rejected') {
+    state.errorCode = 'invalid_api_key';
+  } else if (state.outcome === 'policy_rejected') {
+    state.errorCode = 'rate_limit_exceeded';
+  } else if (state.outcome === 'config_rejected') {
+    state.errorCode = 'config_unavailable';
+  } else if (state.outcome === 'aborted') {
+    state.errorCode = 'client_aborted';
+  } else if (state.outcome === 'provider_error') {
+    state.errorCode = 'provider_error';
+  } else {
+    state.errorCode = 'request_invalid';
+  }
 }
 
 function isEventStream(res: Response): boolean {
@@ -88,12 +178,19 @@ export function createAuditMiddleware(
       await next();
     } catch (err) {
       thrown = err;
-      markAuditFailure(
-        c,
-        'provider_error',
-        state.errorCode ?? 'provider_error'
-      );
-      state.statusCode = 500;
+      if (err instanceof HTTPException) {
+        state.statusCode = err.getResponse().status;
+      } else {
+        state.statusCode = 500;
+        if (!state.outcome) {
+          markAuditFailure(
+            c,
+            'provider_error',
+            state.errorCode ?? 'provider_error'
+          );
+        }
+      }
+      classifyDefaultOutcome(state);
       captureAuditDebugError(c, err);
       emitOnce(c, emitter, now);
       throw thrown;
@@ -107,29 +204,7 @@ export function createAuditMiddleware(
     if (!state.statusCode) {
       state.statusCode = c.res.status;
     }
-    if (!state.outcome) {
-      if (state.statusCode >= 200 && state.statusCode < 400) {
-        state.outcome = 'success';
-      } else if (state.statusCode === 401 || state.statusCode === 403) {
-        state.outcome = 'auth_rejected';
-      } else if (state.statusCode >= 500) {
-        state.outcome = 'provider_error';
-      } else {
-        state.outcome = 'client_error';
-      }
-    }
-    if (!state.errorCode && state.statusCode >= 400) {
-      state.errorCode =
-        state.outcome === 'auth_rejected'
-          ? 'invalid_api_key'
-          : state.outcome === 'policy_rejected'
-            ? 'rate_limit_exceeded'
-            : state.outcome === 'config_rejected'
-              ? 'config_unavailable'
-              : state.outcome === 'provider_error'
-                ? 'provider_error'
-                : 'request_invalid';
-    }
+    classifyDefaultOutcome(state);
 
     state.ttfbMs = state.ttfbMs ?? Math.max(0, now() - state.startedAt);
 
@@ -188,6 +263,7 @@ export function createAuditMiddleware(
         aborted = true;
         if (state.debugEnabled) captureAuditDebugStream(c, streamDebug);
         state.outcome = 'aborted';
+        state.errorCode = state.errorCode ?? 'client_aborted';
         if (!state.statusCode) state.statusCode = 499;
         void usageDone.finally(() => emitOnce(c, emitter, now));
       });

@@ -437,6 +437,26 @@ export function createCacheBackendsRedis(redisUrl: string): void {
   });
 }
 
+export async function closeCacheBackends(): Promise<void> {
+  const caches = [
+    defaultCache,
+    tokenCache,
+    sessionCache,
+    configCache,
+    oauthStore,
+    mcpServersCache,
+    apiRateLimiterCache,
+  ].filter((cache): cache is CacheService => Boolean(cache));
+  defaultCache = null;
+  tokenCache = null;
+  sessionCache = null;
+  configCache = null;
+  oauthStore = null;
+  mcpServersCache = null;
+  apiRateLimiterCache = null;
+  await Promise.allSettled(caches.map((cache) => cache.close()));
+}
+
 export function createCacheBackendsCF(env: any): void {
   let commonOptions: CacheConfig = {
     backend: 'cloudflareKV',

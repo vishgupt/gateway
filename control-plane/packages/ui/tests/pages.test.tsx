@@ -116,4 +116,60 @@ describe('GatewaySettingsPage', () => {
     ).toBeInTheDocument();
     expect(workspacePuts.length).toBe(0);
   });
+
+  it('shows effective default sample rate 1 when debug is enabled without an explicit rate', async () => {
+    const noRateContext = {
+      defaults: { debug_log: true, gateway_lockout: false },
+      workspace: { debug_log: true },
+      effective: { debug_log: true, gateway_lockout: false },
+    };
+    mockFetch((url) => {
+      if (url === '/v1/admin/gateway-settings') {
+        return { body: { data: noRateContext } };
+      }
+      return { body: { data: {} } };
+    });
+    render(
+      <MemoryRouter>
+        <GatewaySettingsPage />
+      </MemoryRouter>
+    );
+    expect(
+      await screen.findByText('Inherited from organization')
+    ).toBeInTheDocument();
+    expect(screen.getAllByText('1 (default)').length).toBeGreaterThan(0);
+  });
+
+  it('requires a sample rate value when the workspace override is checked', async () => {
+    const workspacePuts: any[] = [];
+    mockFetch((url, init) => {
+      if (
+        url === '/v1/admin/gateway-settings/workspace' &&
+        init?.method === 'PUT'
+      ) {
+        workspacePuts.push(jsonBody(init));
+        return { body: { data: context } };
+      }
+      if (url === '/v1/admin/gateway-settings') {
+        return { body: { data: context } };
+      }
+      return { body: { data: {} } };
+    });
+    render(
+      <MemoryRouter>
+        <GatewaySettingsPage />
+      </MemoryRouter>
+    );
+    expect(
+      await screen.findByText('Inherited from organization')
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Debug log sample rate override'));
+    fireEvent.click(screen.getByRole('button', { name: /save overrides/i }));
+    expect(
+      await screen.findByText(
+        'Debug log sample rate is required when override is enabled'
+      )
+    ).toBeInTheDocument();
+    expect(workspacePuts.length).toBe(0);
+  });
 });

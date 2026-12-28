@@ -35,6 +35,10 @@ function event(overrides: Partial<AuditEvent> = {}): AuditEvent {
   };
 }
 
+function tick() {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
 describe('createAuditEmitter', () => {
   it('writes one NDJSON line and flushes', async () => {
     const lines: string[] = [];
@@ -134,43 +138,175 @@ describe('createAuditEmitter', () => {
     expect(parsed[1].debug).toBeUndefined();
   });
 
-  it('does not duplicate lines when the writer reports backpressure', async () => {
-    const lines: string[] = [];
-    let call = 0;
+  it('waits for a blocked write callback before draining further and bounds the queue', async () => {
+    const dropped: Array<{ id: string; kind: 'debug' | 'audit' }> = [];
+    const calls: Array<{ line: string; cb: (err?: unknown) => void }> = [];
     const emitter = createAuditEmitter({
-      write: (line) => {
-        lines.push(line);
-        call++;
-        return call > 1;
+      maxQueueSize: 2,
+      write: (line, cb) => {
+        calls.push({ line, cb: cb! });
+        return false;
       },
+      onDrop: (evt, kind) => dropped.push({ id: evt.event_id, kind }),
     });
 
     emitter.emit(event({ event_id: 'a' }));
-    emitter.emit(event({ event_id: 'b' }));
-    await emitter.flush();
+    await tick();
+    expect(calls.map((call) => JSON.parse(call.line).event_id)).toEqual(['a']);
 
-    expect(lines.map((line) => JSON.parse(line).event_id)).toEqual(['a', 'b']);
-    expect(emitter.getMetrics().written).toBe(2);
-    expect(emitter.getMetrics().queueDepth).toBe(0);
+    emitter.emit(event({ event_id: 'b' }));
+    emitter.emit(event({ event_id: 'c' }));
+    emitter.emit(event({ event_id: 'd' }));
+    const flushPromise = emitter.flush();
+    let flushed = false;
+    void flushPromise.then(() => {
+      flushed = true;
+    });
+    await tick();
+
+    expect(calls).toHaveLength(1);
+    expect(dropped).toContainEqual({ id: 'd', kind: 'audit' });
+    expect(flushed).toBe(false);
+    expect(emitter.getMetrics()).toMatchObject({
+      droppedAudit: 1,
+      queueDepth: 2,
+    });
+
+    calls[0].cb();
+    await tick();
+    expect(calls.map((call) => JSON.parse(call.line).event_id)).toEqual([
+      'a',
+      'b',
+    ]);
+    expect(flushed).toBe(false);
+
+    calls[1].cb();
+    await tick();
+    expect(calls.map((call) => JSON.parse(call.line).event_id)).toEqual([
+      'a',
+      'b',
+      'c',
+    ]);
+    expect(flushed).toBe(false);
+
+    calls[2].cb();
+    await flushPromise;
+    expect(flushed).toBe(true);
+    expect(emitter.getMetrics()).toMatchObject({
+      written: 3,
+      droppedAudit: 1,
+      queueDepth: 0,
+    });
   });
 
-  it('flush and close resolve when the writer stays backpressured', async () => {
+  it('waits for writable drain events before writing next line', async () => {
     const lines: string[] = [];
+    const drainCallbacks: Array<() => void> = [];
     const emitter = createAuditEmitter({
       write: (line) => {
         lines.push(line);
         return false;
       },
+      waitForDrain: (cb) => {
+        drainCallbacks.push(cb);
+        return () => {
+          const index = drainCallbacks.indexOf(cb);
+          if (index >= 0) drainCallbacks.splice(index, 1);
+        };
+      },
     });
 
     emitter.emit(event({ event_id: 'a' }));
-    await emitter.flush();
+    emitter.emit(event({ event_id: 'b' }));
+    await tick();
+    expect(lines.map((line) => JSON.parse(line).event_id)).toEqual(['a']);
+    expect(drainCallbacks).toHaveLength(1);
+
+    const flushPromise = emitter.flush();
+    let flushed = false;
+    void flushPromise.then(() => {
+      flushed = true;
+    });
+    await tick();
+    expect(flushed).toBe(false);
+
+    drainCallbacks.shift()!();
+    await tick();
+    expect(lines.map((line) => JSON.parse(line).event_id)).toEqual(['a', 'b']);
+    expect(flushed).toBe(false);
+
+    drainCallbacks.shift()!();
+    await flushPromise;
+    expect(flushed).toBe(true);
+    expect(emitter.getMetrics().written).toBe(2);
+  });
+
+  it('flush and close wait for actual writer completion callbacks', async () => {
+    const lines: string[] = [];
+    const callbacks: Array<(err?: unknown) => void> = [];
+    const emitter = createAuditEmitter({
+      write: (line, cb) => {
+        lines.push(line);
+        callbacks.push(cb!);
+        return true;
+      },
+    });
+
+    emitter.emit(event({ event_id: 'a' }));
+    await tick();
     expect(lines.map((line) => JSON.parse(line).event_id)).toEqual(['a']);
 
+    let flushed = false;
+    const flushPromise = emitter.flush().then(() => {
+      flushed = true;
+    });
+    await tick();
+    expect(flushed).toBe(false);
+
+    callbacks.shift()!();
+    await flushPromise;
+    expect(flushed).toBe(true);
+    expect(emitter.getMetrics().written).toBe(1);
+
     emitter.emit(event({ event_id: 'b' }));
-    await emitter.close();
+    await tick();
+    let closed = false;
+    const closePromise = emitter.close().then(() => {
+      closed = true;
+    });
+    await tick();
+    expect(closed).toBe(false);
+    callbacks.shift()!();
+    await closePromise;
+    expect(closed).toBe(true);
     expect(lines.map((line) => JSON.parse(line).event_id)).toEqual(['a', 'b']);
     expect(emitter.getMetrics().written).toBe(2);
+  });
+
+  it('counts write callback failures as dropped events', async () => {
+    const lines: string[] = [];
+    const dropped: string[] = [];
+    const callbacks: Array<(err?: unknown) => void> = [];
+    const emitter = createAuditEmitter({
+      write: (line, cb) => {
+        lines.push(line);
+        callbacks.push(cb!);
+        return true;
+      },
+      onDrop: (_evt, kind) => dropped.push(kind),
+    });
+
+    emitter.emit(event({ event_id: 'a' }));
+    await tick();
+    callbacks.shift()!(new Error('EPIPE'));
+    await emitter.flush();
+
+    expect(lines).toHaveLength(1);
+    expect(dropped).toEqual(['audit']);
+    expect(emitter.getMetrics()).toMatchObject({
+      written: 0,
+      droppedAudit: 1,
+    });
   });
 
   it('counts serialization errors and drops the event', async () => {
@@ -228,5 +364,37 @@ describe('createAuditEmitter', () => {
     await emitter.close();
     expect(lines).toHaveLength(1);
     expect(emitter.getMetrics().written).toBe(1);
+  });
+
+  it('returns a deterministic disabled emitter when process stdout is unavailable', async () => {
+    const originalDescriptor = Object.getOwnPropertyDescriptor(
+      process,
+      'stdout'
+    );
+    const dropped: string[] = [];
+    Object.defineProperty(process, 'stdout', {
+      value: undefined,
+      configurable: true,
+    });
+    try {
+      const emitter = createAuditEmitter({
+        onDrop: (_evt, kind) => dropped.push(kind),
+      });
+      emitter.emit(event({ event_id: 'edge-1' }));
+      await emitter.flush();
+      await emitter.close();
+      expect(dropped).toEqual(['audit']);
+      expect(emitter.getMetrics()).toMatchObject({
+        droppedAudit: 1,
+        written: 0,
+        queueDepth: 0,
+      });
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(process, 'stdout', originalDescriptor);
+      } else {
+        delete (process as any).stdout;
+      }
+    }
   });
 });

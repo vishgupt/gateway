@@ -10,9 +10,9 @@ import * as path from 'path';
 // Using console.log for now to avoid build issues
 const logger = {
   debug: (msg: string, ...args: any[]) =>
-    console.debug(`[FileCache] ${msg}`, ...args),
+    console.error(`[FileCache] ${msg}`, ...args),
   info: (msg: string, ...args: any[]) =>
-    console.info(`[FileCache] ${msg}`, ...args),
+    console.error(`[FileCache] ${msg}`, ...args),
   warn: (msg: string, ...args: any[]) =>
     console.warn(`[FileCache] ${msg}`, ...args),
   error: (msg: string, ...args: any[]) =>

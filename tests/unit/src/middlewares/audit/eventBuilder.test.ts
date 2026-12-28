@@ -84,6 +84,43 @@ describe('audit event builder', () => {
     expect(state.errorCode).toBe('rate_limit_exceeded');
   });
 
+  it('prefers and sanitizes the gateway trace header', () => {
+    const preferred = createAuditState(
+      context('http://localhost/v1/chat/completions', {
+        'x-portkey-trace-id': 'gateway-trace.1:2',
+        'x-trace-id': 'legacy-trace',
+      }),
+      () => 1000
+    );
+    expect(preferred.traceId).toBe('gateway-trace.1:2');
+
+    const fallback = createAuditState(
+      context('http://localhost/v1/chat/completions', {
+        traceparent: '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01',
+      }),
+      () => 1000
+    );
+    expect(fallback.traceId).toBe(
+      '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01'
+    );
+
+    const invalid = createAuditState(
+      context('http://localhost/v1/chat/completions', {
+        'x-portkey-trace-id': 'bad trace <script>',
+      }),
+      () => 1000
+    );
+    expect(invalid.traceId).toBeNull();
+
+    const tooLong = createAuditState(
+      context('http://localhost/v1/chat/completions', {
+        'x-portkey-trace-id': 't'.repeat(129),
+      }),
+      () => 1000
+    );
+    expect(tooLong.traceId).toBeNull();
+  });
+
   it('generates a valid request id when the header is absent or invalid', () => {
     const missing = createAuditState(context(), () => 1000);
     expect(missing.requestId).toMatch(

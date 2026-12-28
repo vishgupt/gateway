@@ -7,9 +7,9 @@ import { CacheBackend, CacheEntry, CacheOptions, CacheStats } from '../types';
 // Using console.log for now to avoid build issues
 const logger = {
   debug: (msg: string, ...args: any[]) =>
-    console.debug(`[MemoryCache] ${msg}`, ...args),
+    console.error(`[MemoryCache] ${msg}`, ...args),
   info: (msg: string, ...args: any[]) =>
-    console.info(`[MemoryCache] ${msg}`, ...args),
+    console.error(`[MemoryCache] ${msg}`, ...args),
   warn: (msg: string, ...args: any[]) =>
     console.warn(`[MemoryCache] ${msg}`, ...args),
   error: (msg: string, ...args: any[]) =>

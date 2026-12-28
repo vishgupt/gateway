@@ -29,7 +29,7 @@ export async function messagesCountTokensHandler(
 
     return tryTargetsResponse;
   } catch (err: any) {
-    console.log('messagesCountTokens error', err.message);
+    console.error('messagesCountTokens error', err.message);
     let statusCode = 500;
     let errorMessage = 'Something went wrong';
 

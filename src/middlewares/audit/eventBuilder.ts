@@ -10,9 +10,16 @@ export function buildAuditEvent(
   now: () => number,
   completedAt: number = now()
 ): AuditEvent {
-  const durationMs =
-    state.durationMs ?? Math.max(0, completedAt - state.startedAt);
-  const statusCode = state.statusCode ?? 0;
+  const durationMs = Math.max(
+    0,
+    Math.trunc(state.durationMs ?? Math.max(0, completedAt - state.startedAt))
+  );
+  const statusCode = Math.max(0, Math.trunc(state.statusCode ?? 0));
+  const retryCount = Math.max(0, Math.trunc(state.retryCount));
+  const promptTokens = Math.max(0, Math.trunc(state.promptTokens));
+  const completionTokens = Math.max(0, Math.trunc(state.completionTokens));
+  const costUsd =
+    Number.isFinite(state.costUsd) && state.costUsd >= 0 ? state.costUsd : 0;
   const outcome =
     state.outcome ??
     (statusCode >= 200 && statusCode < 400 ? 'success' : 'provider_error');
@@ -34,14 +41,15 @@ export function buildAuditEvent(
     outcome,
     stream: state.stream,
     duration_ms: durationMs,
-    ttfb_ms: state.ttfbMs,
-    retry_count: state.retryCount,
+    ttfb_ms:
+      state.ttfbMs === null ? null : Math.max(0, Math.trunc(state.ttfbMs)),
+    retry_count: retryCount,
     cache_status: state.cacheStatus,
     usage_available: state.usageAvailable,
-    prompt_tokens: state.promptTokens,
-    completion_tokens: state.completionTokens,
-    total_tokens: state.promptTokens + state.completionTokens,
-    cost_usd: state.costUsd,
+    prompt_tokens: promptTokens,
+    completion_tokens: completionTokens,
+    total_tokens: promptTokens + completionTokens,
+    cost_usd: costUsd,
     policy_decision: state.policyDecision,
     policy_rule_id: state.policyRuleId,
     error_code: state.errorCode,

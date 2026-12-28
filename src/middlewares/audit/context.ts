@@ -52,6 +52,14 @@ function sanitizeRequestId(value: string | undefined): string {
   return randomUUID();
 }
 
+function sanitizeTraceId(value: string | undefined): string | null {
+  const trimmed = value?.trim();
+  if (trimmed && trimmed.length <= 128 && /^[A-Za-z0-9._:-]+$/.test(trimmed)) {
+    return trimmed;
+  }
+  return null;
+}
+
 export function createAuditState(
   c: Context,
   now: () => number
@@ -61,7 +69,12 @@ export function createAuditState(
   const state: AuditContextState = {
     eventId: randomUUID(),
     requestId: sanitizeRequestId(headers.get('x-request-id') ?? undefined),
-    traceId: headers.get('x-trace-id') ?? headers.get('traceparent') ?? null,
+    traceId: sanitizeTraceId(
+      headers.get('x-portkey-trace-id') ??
+        headers.get('x-trace-id') ??
+        headers.get('traceparent') ??
+        undefined
+    ),
     startedAt: now(),
     method: c.req.method,
     endpoint: url.pathname,

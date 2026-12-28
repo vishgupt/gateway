@@ -8,9 +8,9 @@ import { CacheBackend, CacheEntry, CacheOptions, CacheStats } from '../types';
 // Using console.log for now to avoid build issues
 const logger = {
   debug: (msg: string, ...args: any[]) =>
-    console.debug(`[CloudflareKVCache] ${msg}`, ...args),
+    console.error(`[CloudflareKVCache] ${msg}`, ...args),
   info: (msg: string, ...args: any[]) =>
-    console.info(`[CloudflareKVCache] ${msg}`, ...args),
+    console.error(`[CloudflareKVCache] ${msg}`, ...args),
   warn: (msg: string, ...args: any[]) =>
     console.warn(`[CloudflareKVCache] ${msg}`, ...args),
   error: (msg: string, ...args: any[]) =>

@@ -4,49 +4,254 @@ sources:
   data_plane_logs:
     type: docker_logs
     include_labels:
-      com.docker.compose.service: data-plane
+      - com.docker.compose.service=data-plane
 
 transforms:
   parse_event:
     type: remap
     inputs: [data_plane_logs]
     source: |
-      parsed, err = parse_json(.message)
-      if err != null { abort }
-      if !is_object(parsed) { abort }
-      . = parsed
+      container = .container_name
+      container_id = .container_id
+      node = .host
+      raw_message = .message
+      parsed, err = parse_json(raw_message)
+      environment = get_env_var("ENVIRONMENT") ?? "local"
+      region = get_env_var("REGION") ?? null
+      parse_error = "non_object_json"
+      if err != null {
+        parse_error = "invalid_json"
+      }
+      if err != null || !is_object(parsed) {
+        . = {
+          "malformed": true,
+          "parse_error": parse_error,
+          "raw_message": raw_message,
+          "collector_version": "0.39.0",
+          "environment": environment,
+          "region": region,
+          "node": node,
+          "pod": container,
+          "container": container,
+          "container_id": container_id
+        }
+      } else {
+        . = parsed
+        .malformed = false
+        .collector_version = "0.39.0"
+        .environment = environment
+        .region = region
+        .node = node
+        .pod = container
+        .container = container
+        del(.container_id)
+      }
 
-  audit_events:
-    type: filter
+  validate_event:
+    type: remap
     inputs: [parse_event]
-    condition: '.event_type == "api_request"'
+    source: |
+      if .malformed == true {
+        .valid = false
+        .error = .parse_error
+      } else if !exists(.schema_version) || !exists(.event_id) || !exists(.event_type) || !exists(.occurred_at) || !exists(.request_id) || !exists(.method) || !exists(.endpoint) || !exists(.status_code) || !exists(.outcome) || !exists(.stream) || !exists(.duration_ms) || !exists(.retry_count) || !exists(.cache_status) || !exists(.usage_available) || !exists(.prompt_tokens) || !exists(.completion_tokens) || !exists(.total_tokens) || !exists(.cost_usd) || !exists(.policy_decision) || !exists(.instance_id) {
+        .valid = false
+        .error = "missing_required_fields"
+      } else if .schema_version != 1 || .event_type != "api_request" {
+        .valid = false
+        .error = "unsupported_event"
+      } else if !is_string(.event_id) || .event_id == "" || !is_string(.request_id) || .request_id == "" || !is_string(.occurred_at) || !is_string(.method) || !is_string(.endpoint) || !is_string(.outcome) || !is_string(.cache_status) || !is_string(.policy_decision) || !is_string(.instance_id) {
+        .valid = false
+        .error = "invalid_required_string"
+      } else if !is_boolean(.stream) || !is_boolean(.usage_available) {
+        .valid = false
+        .error = "invalid_boolean_field"
+      } else if !is_integer(.schema_version) || !is_integer(.status_code) || !is_integer(.duration_ms) || !is_integer(.retry_count) || !is_integer(.prompt_tokens) || !is_integer(.completion_tokens) || !is_integer(.total_tokens) {
+        .valid = false
+        .error = "invalid_integer_field"
+      } else if !is_float(.cost_usd) && !is_integer(.cost_usd) {
+        .valid = false
+        .error = "invalid_numeric_field"
+      } else {
+        .valid = true
+      }
+
+  route_events:
+    type: route
+    inputs: [validate_event]
+    route:
+      malformed: '.valid == false || .event_type != "api_request"'
+      audit: '.valid == true && .event_type == "api_request"'
+      debug: '.valid == true && .event_type == "api_request" && exists(.debug) && is_object(.debug)'
 
   audit_projection:
     type: remap
-    inputs: [audit_events]
+    inputs: [route_events.audit]
     source: |
-      del(.debug)
-
-  debug_events:
-    type: filter
-    inputs: [parse_event]
-    condition: '.event_type == "api_request" && exists(.debug)'
+      . = {
+        "schema_version": .schema_version,
+        "event_id": .event_id,
+        "event_type": .event_type,
+        "occurred_at": .occurred_at,
+        "request_id": .request_id,
+        "trace_id": .trace_id,
+        "workspace_id": .workspace_id,
+        "key_id": .key_id,
+        "method": .method,
+        "endpoint": .endpoint,
+        "provider": .provider,
+        "model": .model,
+        "status_code": .status_code,
+        "outcome": .outcome,
+        "stream": .stream,
+        "duration_ms": .duration_ms,
+        "ttfb_ms": .ttfb_ms,
+        "retry_count": .retry_count,
+        "cache_status": .cache_status,
+        "usage_available": .usage_available,
+        "prompt_tokens": .prompt_tokens,
+        "completion_tokens": .completion_tokens,
+        "total_tokens": .total_tokens,
+        "cost_usd": .cost_usd,
+        "policy_decision": .policy_decision,
+        "policy_rule_id": .policy_rule_id,
+        "error_code": .error_code,
+        "instance_id": .instance_id,
+        "collector_version": .collector_version,
+        "environment": .environment,
+        "region": .region,
+        "node": .node,
+        "pod": .pod,
+        "container": .container
+      }
 
   debug_projection:
     type: remap
-    inputs: [debug_events]
+    inputs: [route_events.debug]
     source: |
-      .request_headers = .debug.request_headers ?? null
-      .request_body = .debug.request_body ?? null
-      .transformed_request = .debug.transformed_request ?? null
-      .provider_request_headers = .debug.provider_request_headers ?? null
-      .provider_request_body = .debug.provider_request_body ?? null
-      .provider_response_body = .debug.provider_response_body ?? null
-      .mapped_response_body = .debug.mapped_response_body ?? null
-      .hook_results = .debug.hook_results ?? null
-      .error_details = .debug.error_details ?? null
-      .truncated = .debug.truncated ?? false
-      del(.debug)
+      v0 = .debug.request_headers
+      if is_string(v0) {
+        v0 = replace!(v0, r'(?i)("(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-portkey-api-key|api-key|x-goog-api-key|x-portkey-config|x-portkey-oracle-private-key|x-portkey-oracle-key-passphrase|x-portkey-aws-access-key-id|x-portkey-aws-secret-access-key|x-portkey-aws-session-token|x-portkey-azure-entra-client-secret|x-portkey-azure-ad-token|x-portkey-vertex-service-account-json|api[_-]?key|access[_-]?key(?:[_-]?id)?|secret(?:[_-]?key)?|private[_-]?key(?:[_-]?id)?|client[_-]?secret|client[_-]?email|client[_-]?id|password|passphrase|credentials?|token|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|aws[_-]?secret[_-]?access[_-]?key|aws[_-]?access[_-]?key[_-]?id|oracle[_-]?private[_-]?key|service[_-]?account(?:[_-]?json)?)"\s*:\s*)"(?:[^"\\]|\\.)*"', "$${1}\"[REDACTED]\"")
+        v0 = replace(v0, r'(?i)("(?:service[_-]?account(?:[_-]?json)?|vertex[_-]?service[_-]?account[_-]?json|credentials?)"\s*:\s*)\{[^}]*\}', "$${1}\"[REDACTED]\"")
+        .debug.request_headers = v0
+      }
+      v1 = .debug.request_body
+      if is_string(v1) {
+        v1 = replace!(v1, r'(?i)("(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-portkey-api-key|api-key|x-goog-api-key|x-portkey-config|x-portkey-oracle-private-key|x-portkey-oracle-key-passphrase|x-portkey-aws-access-key-id|x-portkey-aws-secret-access-key|x-portkey-aws-session-token|x-portkey-azure-entra-client-secret|x-portkey-azure-ad-token|x-portkey-vertex-service-account-json|api[_-]?key|access[_-]?key(?:[_-]?id)?|secret(?:[_-]?key)?|private[_-]?key(?:[_-]?id)?|client[_-]?secret|client[_-]?email|client[_-]?id|password|passphrase|credentials?|token|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|aws[_-]?secret[_-]?access[_-]?key|aws[_-]?access[_-]?key[_-]?id|oracle[_-]?private[_-]?key|service[_-]?account(?:[_-]?json)?)"\s*:\s*)"(?:[^"\\]|\\.)*"', "$${1}\"[REDACTED]\"")
+        v1 = replace(v1, r'(?i)("(?:service[_-]?account(?:[_-]?json)?|vertex[_-]?service[_-]?account[_-]?json|credentials?)"\s*:\s*)\{[^}]*\}', "$${1}\"[REDACTED]\"")
+        .debug.request_body = v1
+      }
+      v2 = .debug.transformed_request
+      if is_string(v2) {
+        v2 = replace!(v2, r'(?i)("(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-portkey-api-key|api-key|x-goog-api-key|x-portkey-config|x-portkey-oracle-private-key|x-portkey-oracle-key-passphrase|x-portkey-aws-access-key-id|x-portkey-aws-secret-access-key|x-portkey-aws-session-token|x-portkey-azure-entra-client-secret|x-portkey-azure-ad-token|x-portkey-vertex-service-account-json|api[_-]?key|access[_-]?key(?:[_-]?id)?|secret(?:[_-]?key)?|private[_-]?key(?:[_-]?id)?|client[_-]?secret|client[_-]?email|client[_-]?id|password|passphrase|credentials?|token|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|aws[_-]?secret[_-]?access[_-]?key|aws[_-]?access[_-]?key[_-]?id|oracle[_-]?private[_-]?key|service[_-]?account(?:[_-]?json)?)"\s*:\s*)"(?:[^"\\]|\\.)*"', "$${1}\"[REDACTED]\"")
+        v2 = replace(v2, r'(?i)("(?:service[_-]?account(?:[_-]?json)?|vertex[_-]?service[_-]?account[_-]?json|credentials?)"\s*:\s*)\{[^}]*\}', "$${1}\"[REDACTED]\"")
+        .debug.transformed_request = v2
+      }
+      v3 = .debug.provider_request_headers
+      if is_string(v3) {
+        v3 = replace!(v3, r'(?i)("(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-portkey-api-key|api-key|x-goog-api-key|x-portkey-config|x-portkey-oracle-private-key|x-portkey-oracle-key-passphrase|x-portkey-aws-access-key-id|x-portkey-aws-secret-access-key|x-portkey-aws-session-token|x-portkey-azure-entra-client-secret|x-portkey-azure-ad-token|x-portkey-vertex-service-account-json|api[_-]?key|access[_-]?key(?:[_-]?id)?|secret(?:[_-]?key)?|private[_-]?key(?:[_-]?id)?|client[_-]?secret|client[_-]?email|client[_-]?id|password|passphrase|credentials?|token|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|aws[_-]?secret[_-]?access[_-]?key|aws[_-]?access[_-]?key[_-]?id|oracle[_-]?private[_-]?key|service[_-]?account(?:[_-]?json)?)"\s*:\s*)"(?:[^"\\]|\\.)*"', "$${1}\"[REDACTED]\"")
+        v3 = replace(v3, r'(?i)("(?:service[_-]?account(?:[_-]?json)?|vertex[_-]?service[_-]?account[_-]?json|credentials?)"\s*:\s*)\{[^}]*\}', "$${1}\"[REDACTED]\"")
+        .debug.provider_request_headers = v3
+      }
+      v4 = .debug.provider_request_body
+      if is_string(v4) {
+        v4 = replace!(v4, r'(?i)("(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-portkey-api-key|api-key|x-goog-api-key|x-portkey-config|x-portkey-oracle-private-key|x-portkey-oracle-key-passphrase|x-portkey-aws-access-key-id|x-portkey-aws-secret-access-key|x-portkey-aws-session-token|x-portkey-azure-entra-client-secret|x-portkey-azure-ad-token|x-portkey-vertex-service-account-json|api[_-]?key|access[_-]?key(?:[_-]?id)?|secret(?:[_-]?key)?|private[_-]?key(?:[_-]?id)?|client[_-]?secret|client[_-]?email|client[_-]?id|password|passphrase|credentials?|token|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|aws[_-]?secret[_-]?access[_-]?key|aws[_-]?access[_-]?key[_-]?id|oracle[_-]?private[_-]?key|service[_-]?account(?:[_-]?json)?)"\s*:\s*)"(?:[^"\\]|\\.)*"', "$${1}\"[REDACTED]\"")
+        v4 = replace(v4, r'(?i)("(?:service[_-]?account(?:[_-]?json)?|vertex[_-]?service[_-]?account[_-]?json|credentials?)"\s*:\s*)\{[^}]*\}', "$${1}\"[REDACTED]\"")
+        .debug.provider_request_body = v4
+      }
+      v5 = .debug.provider_response_body
+      if is_string(v5) {
+        v5 = replace!(v5, r'(?i)("(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-portkey-api-key|api-key|x-goog-api-key|x-portkey-config|x-portkey-oracle-private-key|x-portkey-oracle-key-passphrase|x-portkey-aws-access-key-id|x-portkey-aws-secret-access-key|x-portkey-aws-session-token|x-portkey-azure-entra-client-secret|x-portkey-azure-ad-token|x-portkey-vertex-service-account-json|api[_-]?key|access[_-]?key(?:[_-]?id)?|secret(?:[_-]?key)?|private[_-]?key(?:[_-]?id)?|client[_-]?secret|client[_-]?email|client[_-]?id|password|passphrase|credentials?|token|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|aws[_-]?secret[_-]?access[_-]?key|aws[_-]?access[_-]?key[_-]?id|oracle[_-]?private[_-]?key|service[_-]?account(?:[_-]?json)?)"\s*:\s*)"(?:[^"\\]|\\.)*"', "$${1}\"[REDACTED]\"")
+        v5 = replace(v5, r'(?i)("(?:service[_-]?account(?:[_-]?json)?|vertex[_-]?service[_-]?account[_-]?json|credentials?)"\s*:\s*)\{[^}]*\}', "$${1}\"[REDACTED]\"")
+        .debug.provider_response_body = v5
+      }
+      v6 = .debug.mapped_response_body
+      if is_string(v6) {
+        v6 = replace!(v6, r'(?i)("(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-portkey-api-key|api-key|x-goog-api-key|x-portkey-config|x-portkey-oracle-private-key|x-portkey-oracle-key-passphrase|x-portkey-aws-access-key-id|x-portkey-aws-secret-access-key|x-portkey-aws-session-token|x-portkey-azure-entra-client-secret|x-portkey-azure-ad-token|x-portkey-vertex-service-account-json|api[_-]?key|access[_-]?key(?:[_-]?id)?|secret(?:[_-]?key)?|private[_-]?key(?:[_-]?id)?|client[_-]?secret|client[_-]?email|client[_-]?id|password|passphrase|credentials?|token|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|aws[_-]?secret[_-]?access[_-]?key|aws[_-]?access[_-]?key[_-]?id|oracle[_-]?private[_-]?key|service[_-]?account(?:[_-]?json)?)"\s*:\s*)"(?:[^"\\]|\\.)*"', "$${1}\"[REDACTED]\"")
+        v6 = replace(v6, r'(?i)("(?:service[_-]?account(?:[_-]?json)?|vertex[_-]?service[_-]?account[_-]?json|credentials?)"\s*:\s*)\{[^}]*\}', "$${1}\"[REDACTED]\"")
+        .debug.mapped_response_body = v6
+      }
+      v7 = .debug.hook_results
+      if is_string(v7) {
+        v7 = replace!(v7, r'(?i)("(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-portkey-api-key|api-key|x-goog-api-key|x-portkey-config|x-portkey-oracle-private-key|x-portkey-oracle-key-passphrase|x-portkey-aws-access-key-id|x-portkey-aws-secret-access-key|x-portkey-aws-session-token|x-portkey-azure-entra-client-secret|x-portkey-azure-ad-token|x-portkey-vertex-service-account-json|api[_-]?key|access[_-]?key(?:[_-]?id)?|secret(?:[_-]?key)?|private[_-]?key(?:[_-]?id)?|client[_-]?secret|client[_-]?email|client[_-]?id|password|passphrase|credentials?|token|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|aws[_-]?secret[_-]?access[_-]?key|aws[_-]?access[_-]?key[_-]?id|oracle[_-]?private[_-]?key|service[_-]?account(?:[_-]?json)?)"\s*:\s*)"(?:[^"\\]|\\.)*"', "$${1}\"[REDACTED]\"")
+        v7 = replace(v7, r'(?i)("(?:service[_-]?account(?:[_-]?json)?|vertex[_-]?service[_-]?account[_-]?json|credentials?)"\s*:\s*)\{[^}]*\}', "$${1}\"[REDACTED]\"")
+        .debug.hook_results = v7
+      }
+      v8 = .debug.error_details
+      if is_string(v8) {
+        v8 = replace!(v8, r'(?i)("(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-portkey-api-key|api-key|x-goog-api-key|x-portkey-config|x-portkey-oracle-private-key|x-portkey-oracle-key-passphrase|x-portkey-aws-access-key-id|x-portkey-aws-secret-access-key|x-portkey-aws-session-token|x-portkey-azure-entra-client-secret|x-portkey-azure-ad-token|x-portkey-vertex-service-account-json|api[_-]?key|access[_-]?key(?:[_-]?id)?|secret(?:[_-]?key)?|private[_-]?key(?:[_-]?id)?|client[_-]?secret|client[_-]?email|client[_-]?id|password|passphrase|credentials?|token|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|session[_-]?token|aws[_-]?secret[_-]?access[_-]?key|aws[_-]?access[_-]?key[_-]?id|oracle[_-]?private[_-]?key|service[_-]?account(?:[_-]?json)?)"\s*:\s*)"(?:[^"\\]|\\.)*"', "$${1}\"[REDACTED]\"")
+        v8 = replace(v8, r'(?i)("(?:service[_-]?account(?:[_-]?json)?|vertex[_-]?service[_-]?account[_-]?json|credentials?)"\s*:\s*)\{[^}]*\}', "$${1}\"[REDACTED]\"")
+        .debug.error_details = v8
+      }
+      . = {
+        "schema_version": .schema_version,
+        "event_id": .event_id,
+        "event_type": .event_type,
+        "occurred_at": .occurred_at,
+        "request_id": .request_id,
+        "trace_id": .trace_id,
+        "workspace_id": .workspace_id,
+        "key_id": .key_id,
+        "method": .method,
+        "endpoint": .endpoint,
+        "provider": .provider,
+        "model": .model,
+        "status_code": .status_code,
+        "outcome": .outcome,
+        "stream": .stream,
+        "duration_ms": .duration_ms,
+        "ttfb_ms": .ttfb_ms,
+        "retry_count": .retry_count,
+        "cache_status": .cache_status,
+        "usage_available": .usage_available,
+        "prompt_tokens": .prompt_tokens,
+        "completion_tokens": .completion_tokens,
+        "total_tokens": .total_tokens,
+        "cost_usd": .cost_usd,
+        "policy_decision": .policy_decision,
+        "policy_rule_id": .policy_rule_id,
+        "error_code": .error_code,
+        "instance_id": .instance_id,
+        "collector_version": .collector_version,
+        "environment": .environment,
+        "region": .region,
+        "node": .node,
+        "pod": .pod,
+        "container": .container,
+        "sampled": .debug.sampled,
+        "sample_rate": .debug.sample_rate,
+        "redaction_version": .debug.redaction_version,
+        "request_headers": .debug.request_headers,
+        "request_body": .debug.request_body,
+        "transformed_request": .debug.transformed_request,
+        "provider_request_headers": .debug.provider_request_headers,
+        "provider_request_body": .debug.provider_request_body,
+        "provider_response_body": .debug.provider_response_body,
+        "mapped_response_body": .debug.mapped_response_body,
+        "hook_results": .debug.hook_results,
+        "error_details": .debug.error_details,
+        "truncated": .debug.truncated
+      }
+
+  malformed_projection:
+    type: remap
+    inputs: [route_events.malformed, route_events._unmatched]
+    source: |
+      error = "malformed_event"
+      if exists(.error) {
+        error = .error
+      }
+      . = {
+        "collector_error": true,
+        "error": error,
+        "raw_message": .raw_message,
+        "event_id": .event_id,
+        "collector_version": .collector_version,
+        "environment": .environment,
+        "region": .region,
+        "node": .node,
+        "container": .container
+      }
 
 sinks:
   audit_kafka:
@@ -54,6 +259,13 @@ sinks:
     inputs: [audit_projection]
     bootstrap_servers: kafka:9092
     topic: gateway.api.audit
+    key_field: event_id
+    compression: zstd
+    librdkafka_options:
+      acks: all
+    buffer:
+      type: disk
+      max_size: 268435488
     encoding:
       codec: json
     healthcheck:
@@ -64,5 +276,91 @@ sinks:
     inputs: [debug_projection]
     bootstrap_servers: kafka:9092
     topic: gateway.api.debug
+    key_field: event_id
+    compression: zstd
+    librdkafka_options:
+      acks: all
+    buffer:
+      type: disk
+      max_size: 268435488
     encoding:
       codec: json
+    healthcheck:
+      enabled: true
+
+  malformed_kafka:
+    type: kafka
+    inputs: [malformed_projection]
+    bootstrap_servers: kafka:9092
+    topic: gateway.api.dlq
+    compression: zstd
+    librdkafka_options:
+      acks: all
+    buffer:
+      type: disk
+      max_size: 268435488
+    encoding:
+      codec: json
+    healthcheck:
+      enabled: true
+
+
+tests:
+  - name: valid audit and debug projection
+    inputs:
+      - insert_at: parse_event
+        type: log
+        log_fields:
+          message: '{"schema_version": 1, "event_id": "audit-1", "event_type": "api_request", "occurred_at": "2026-12-28T10:00:00.000Z", "request_id": "req-1", "trace_id": null, "workspace_id": "ws-1", "key_id": "key-1", "method": "POST", "endpoint": "/v1/chat/completions", "provider": "openai", "model": "gpt-4o", "status_code": 200, "outcome": "success", "stream": true, "duration_ms": 10, "ttfb_ms": 5, "retry_count": 0, "cache_status": "DISABLED", "usage_available": true, "prompt_tokens": 4, "completion_tokens": 6, "total_tokens": 10, "cost_usd": 1.5e-07, "policy_decision": "not_applicable", "policy_rule_id": null, "error_code": null, "instance_id": "instance-1", "extra": "should-be-stripped", "debug": {"sampled": true, "sample_rate": 1, "redaction_version": 1, "request_headers": "{\"authorization\":\"Bearer secret\",\"x-portkey-config\":\"{\\\"api_key\\\":\\\"secret\\\"}\",\"content-type\":\"application/json\"}", "request_body": "{\"max_tokens\":100,\"api_key\":\"secret\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\"}", "truncated": false}}'
+          container_name: 'data-plane-1'
+          container_id: 'abc'
+          host: 'node-1'
+    outputs:
+      - extract_from: audit_projection
+        conditions:
+          - type: vrl
+            source: |
+              .event_id == "audit-1" && .stream == true && .usage_available == true && !exists(.debug) && !exists(.extra) && .collector_version == "0.39.0" && .container == "data-plane-1" && .node == "node-1"
+      - extract_from: debug_projection
+        conditions:
+          - type: vrl
+            source: |
+              .event_id == "audit-1" && .truncated == false && .redaction_version == 1 && contains(string!(.request_headers), "[REDACTED]") && !contains(string!(.request_headers), "Bearer secret") && contains(string!(.request_body), "max_tokens") && contains(string!(.request_body), "[REDACTED]") && !contains(string!(.request_body), "BEGIN PRIVATE KEY")
+  - name: malformed json routes to dlq projection
+    inputs:
+      - insert_at: parse_event
+        type: log
+        log_fields:
+          message: 'not-json'
+          container_name: 'data-plane-1'
+          host: 'node-1'
+    outputs:
+      - extract_from: malformed_projection
+        conditions:
+          - type: vrl
+            source: |
+              .collector_error == true && .error == "invalid_json" && .raw_message == "not-json"
+  - name: missing required field routes to dlq projection
+    inputs:
+      - insert_at: parse_event
+        type: log
+        log_fields:
+          message: '{"event_id": "audit-3", "event_type": "api_request", "occurred_at": "2026-12-28T10:00:00.000Z", "request_id": "req-1", "trace_id": null, "workspace_id": "ws-1", "key_id": "key-1", "method": "POST", "endpoint": "/v1/chat/completions", "provider": "openai", "model": "gpt-4o", "status_code": 200, "outcome": "success", "stream": false, "duration_ms": 10, "ttfb_ms": 5, "retry_count": 0, "cache_status": "DISABLED", "usage_available": true, "prompt_tokens": 4, "completion_tokens": 6, "total_tokens": 10, "cost_usd": 1.5e-07, "policy_decision": "not_applicable", "policy_rule_id": null, "error_code": null, "instance_id": "instance-1", "extra": "should-be-stripped"}'
+    outputs:
+      - extract_from: malformed_projection
+        conditions:
+          - type: vrl
+            source: |
+              .collector_error == true && .error == "missing_required_fields"
+  - name: valid audit without debug
+    inputs:
+      - insert_at: parse_event
+        type: log
+        log_fields:
+          message: '{"schema_version": 1, "event_id": "audit-2", "event_type": "api_request", "occurred_at": "2026-12-28T10:00:00.000Z", "request_id": "req-1", "trace_id": null, "workspace_id": "ws-1", "key_id": "key-1", "method": "POST", "endpoint": "/v1/chat/completions", "provider": "openai", "model": "gpt-4o", "status_code": 200, "outcome": "success", "stream": false, "duration_ms": 10, "ttfb_ms": 5, "retry_count": 0, "cache_status": "DISABLED", "usage_available": true, "prompt_tokens": 4, "completion_tokens": 6, "total_tokens": 10, "cost_usd": 1.5e-07, "policy_decision": "not_applicable", "policy_rule_id": null, "error_code": null, "instance_id": "instance-1", "extra": "should-be-stripped"}'
+    outputs:
+      - extract_from: audit_projection
+        conditions:
+          - type: vrl
+            source: |
+              .event_id == "audit-2"

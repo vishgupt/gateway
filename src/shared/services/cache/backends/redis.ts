@@ -11,9 +11,9 @@ type RedisClient = Redis;
 // Using console.log for now to avoid build issues
 const logger = {
   debug: (msg: string, ...args: any[]) =>
-    console.debug(`[RedisCache] ${msg}`, ...args),
+    console.error(`[RedisCache] ${msg}`, ...args),
   info: (msg: string, ...args: any[]) =>
-    console.info(`[RedisCache] ${msg}`, ...args),
+    console.error(`[RedisCache] ${msg}`, ...args),
   warn: (msg: string, ...args: any[]) =>
     console.warn(`[RedisCache] ${msg}`, ...args),
   error: (msg: string, ...args: any[]) =>

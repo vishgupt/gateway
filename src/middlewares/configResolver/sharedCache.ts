@@ -397,4 +397,12 @@ export function resetSharedConfigCacheForTests(): void {
   defaultSharedCache = undefined;
 }
 
+export async function closeSharedConfigCache(): Promise<void> {
+  const cache = defaultSharedCache;
+  defaultSharedCache = undefined;
+  if (cache) {
+    await cache.close();
+  }
+}
+
 export const CONFIG_CACHE_NAMESPACE = 'config:sync:';

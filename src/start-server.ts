@@ -2,7 +2,7 @@
 
 import { serve } from '@hono/node-server';
 
-import app from './index';
+import app, { closeRuntimeResources } from './index';
 import { Context } from 'hono';
 import { createNodeWebSocket } from '@hono/node-ws';
 import { realTimeHandlerNode } from './handlers/realtimeHandlerNode';
@@ -86,42 +86,46 @@ const url = `http://localhost:${port}`;
 
 injectWebSocket(server);
 
-// Loading animation function
+const writeStatus = (message: string) => {
+  try {
+    process.stderr.write(message);
+  } catch {}
+};
+
+// All application/startup output goes to stderr so stdout stays NDJSON-only.
+console.log = (...args: any[]) => console.error(...args);
+console.info = (...args: any[]) => console.error(...args);
+console.debug = (...args: any[]) => console.error(...args);
+
 async function showLoadingAnimation() {
+  if (isHeadless) return;
   const frames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
   let i = 0;
 
   return new Promise((resolve) => {
     const interval = setInterval(() => {
-      process.stdout.write(`\r${frames[i]} Starting AI Gateway...`);
+      writeStatus(`\r${frames[i]} Starting AI Gateway...`);
       i = (i + 1) % frames.length;
     }, 80);
 
-    // Stop after 1 second
     setTimeout(() => {
       clearInterval(interval);
-      process.stdout.write('\r');
+      writeStatus('\r');
       resolve(undefined);
     }, 1000);
   });
 }
 
-// Clear the console and show animation before main output
-console.clear();
-await showLoadingAnimation();
-
-// Main server information with minimal spacing
-console.log('\x1b[1m%s\x1b[0m', '🚀 Your AI Gateway is running at:');
-console.log('   ' + '\x1b[1;4;32m%s\x1b[0m', `${url}`);
-
-// Secondary information on single lines
 if (!isHeadless) {
-  console.log('\n\x1b[90m📱 UI:\x1b[0m \x1b[36m%s\x1b[0m', `${url}/public/`);
+  await showLoadingAnimation();
 }
-// console.log('\x1b[90m📚 Docs:\x1b[0m \x1b[36m%s\x1b[0m', 'https://portkey.ai/docs');
 
-// Single-line ready message
-console.log('\n\x1b[32m✨ Ready for connections!\x1b[0m');
+writeStatus('🚀 Your AI Gateway is running at:\n');
+writeStatus(`   ${url}\n`);
+if (!isHeadless) {
+  writeStatus(`\n📱 UI: ${url}/public/\n`);
+}
+writeStatus('\n✨ Ready for connections!\n');
 
 process.on('uncaughtException', (err) => {
   console.error('Unhandled exception', err);
@@ -131,17 +135,98 @@ process.on('unhandledRejection', (err) => {
   console.error('Unhandled rejection', err);
 });
 
+const SHUTDOWN_SERVER_TIMEOUT_MS = Number(
+  process.env.SHUTDOWN_SERVER_TIMEOUT_MS || 5000
+);
+const SHUTDOWN_EMITTER_TIMEOUT_MS = Number(
+  process.env.SHUTDOWN_EMITTER_TIMEOUT_MS || 3000
+);
+const SHUTDOWN_STDOUT_TIMEOUT_MS = Number(
+  process.env.SHUTDOWN_STDOUT_TIMEOUT_MS || 1000
+);
+const SHUTDOWN_RESOURCES_TIMEOUT_MS = Number(
+  process.env.SHUTDOWN_RESOURCES_TIMEOUT_MS || 1000
+);
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    if (typeof (timer as any).unref === 'function') {
+      (timer as any).unref();
+    }
+  });
+}
+
+function closeHttpServer(timeoutMs: number): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      try {
+        (server as any).closeAllConnections?.();
+      } catch {}
+      finish();
+    }, timeoutMs);
+    if (typeof (timer as any).unref === 'function') {
+      (timer as any).unref();
+    }
+    try {
+      server.close(() => finish());
+    } catch {
+      finish();
+      return;
+    }
+    try {
+      (server as any).closeIdleConnections?.();
+    } catch {}
+  });
+}
+
+function flushStdout(timeoutMs: number): Promise<void> {
+  const stdout = process.stdout;
+  if (!stdout || typeof stdout.write !== 'function') {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    if (typeof (timer as any).unref === 'function') {
+      (timer as any).unref();
+    }
+    try {
+      stdout.write('', () => finish());
+    } catch {
+      finish();
+    }
+  });
+}
+
 let shuttingDown = false;
 async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
-  server.close();
-  if ('closeIdleConnections' in server) {
-    (server as any).closeIdleConnections();
-  }
+  await closeHttpServer(SHUTDOWN_SERVER_TIMEOUT_MS);
   await Promise.race([
-    getDefaultAuditEmitter().flush(),
-    new Promise((resolve) => setTimeout(resolve, 2000)),
+    getDefaultAuditEmitter()
+      .close()
+      .catch(() => {}),
+    delay(SHUTDOWN_EMITTER_TIMEOUT_MS),
+  ]);
+  await flushStdout(SHUTDOWN_STDOUT_TIMEOUT_MS);
+  await Promise.race([
+    closeRuntimeResources().catch(() => {}),
+    delay(SHUTDOWN_RESOURCES_TIMEOUT_MS),
   ]);
   process.exit(0);
 }

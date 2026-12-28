@@ -102,6 +102,12 @@ export function GatewaySettingsPage() {
       return;
     }
     const sample = parseSampleRate(wsDebugSampleRate);
+    if (wsDebugSampleOverride && wsDebugSampleRate.trim() === '') {
+      setActionError(
+        'Debug log sample rate is required when override is enabled'
+      );
+      return;
+    }
     if (wsDebugSampleOverride && sample.error) {
       setActionError(sample.error);
       return;
@@ -176,7 +182,9 @@ export function GatewaySettingsPage() {
                 <div className="font-medium text-slate-900">
                   {effective.debug_log_sample_rate !== undefined
                     ? String(effective.debug_log_sample_rate)
-                    : 'Not set'}
+                    : effective.debug_log
+                      ? '1 (default)'
+                      : 'Not set'}
                 </div>
               </div>
               <div>
@@ -220,7 +228,13 @@ export function GatewaySettingsPage() {
                 />
                 <SettingRow
                   label="Debug log sample rate"
-                  value={defaultValue('debug_log_sample_rate')}
+                  value={
+                    defaults.debug_log_sample_rate !== undefined
+                      ? String(defaults.debug_log_sample_rate)
+                      : defaults.debug_log
+                        ? '1 (default)'
+                        : 'Not set'
+                  }
                 />
                 <SettingRow
                   label="Request timeout cap"

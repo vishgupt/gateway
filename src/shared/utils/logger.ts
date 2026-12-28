@@ -64,9 +64,9 @@ class Logger {
     const reset = this.config.colors ? this.colors.reset : '';
 
     if (data !== undefined) {
-      console.log(`${color}${formattedMessage}${reset}`, data);
+      console.error(`${color}${formattedMessage}${reset}`, data);
     } else {
-      console.log(`${color}${formattedMessage}${reset}`);
+      console.error(`${color}${formattedMessage}${reset}`);
     }
   }
 

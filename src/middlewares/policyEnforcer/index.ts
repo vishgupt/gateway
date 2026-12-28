@@ -171,6 +171,16 @@ export function setDefaultPolicyStateStore(store: PolicyStateStore | null) {
   defaultStore = store;
 }
 
+export async function closeDefaultPolicyStateStore(): Promise<void> {
+  const store = defaultStore as
+    | (PolicyStateStore & { close?: () => Promise<void> })
+    | null;
+  defaultStore = null;
+  if (store && typeof store.close === 'function') {
+    await store.close().catch(() => {});
+  }
+}
+
 export const policyEnforcer = createPolicyEnforcer({
   getStore: () => defaultStore,
 });

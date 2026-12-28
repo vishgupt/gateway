@@ -138,6 +138,8 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
     environment:
       CLICKHOUSE_DB: default
       CLICKHOUSE_USER: default
@@ -159,11 +161,16 @@ services:
         condition: service_healthy
       kafka-init:
         condition: service_completed_successfully
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-local}
+      REGION: ${REGION:-}
     volumes:
       - ./docker/logging/vector/vector.yaml:/etc/vector/vector.yaml:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - vector-data:/var/lib/vector
     command: ['--config', '/etc/vector/vector.yaml']
 
 volumes:
   postgres-data:
   clickhouse-data:
+  vector-data:

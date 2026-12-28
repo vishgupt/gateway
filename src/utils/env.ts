@@ -39,7 +39,7 @@ export function getValueOrFileContents(value?: string, ignore?: boolean) {
     // If not a file path or file doesn't exist, return value as is
     return value;
   } catch (error: any) {
-    console.log(`Error reading file at ${value}: ${error.message}`);
+    console.error(`Error reading file at ${value}: ${error.message}`);
     // Return the original value if there's an error
     return value;
   }
