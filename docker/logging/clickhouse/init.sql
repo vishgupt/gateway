@@ -35,7 +35,8 @@ CREATE TABLE IF NOT EXISTS gateway_audit.api_requests (
 ENGINE = ReplacingMergeTree(ingested_at)
 PARTITION BY toYYYYMM(occurred_at)
 ORDER BY (workspace_id, occurred_at, event_id)
-TTL occurred_at + INTERVAL 180 DAY;
+TTL occurred_at + INTERVAL 180 DAY
+SETTINGS allow_nullable_key = 1;
 
 CREATE TABLE IF NOT EXISTS gateway_audit.kafka_api_requests (
   schema_version UInt16,
@@ -129,7 +130,8 @@ CREATE TABLE IF NOT EXISTS gateway_debug.api_requests (
 ENGINE = ReplacingMergeTree(ingested_at)
 PARTITION BY toDate(occurred_at)
 ORDER BY (workspace_id, occurred_at, request_id, event_id)
-TTL occurred_at + INTERVAL 7 DAY;
+TTL occurred_at + INTERVAL 7 DAY
+SETTINGS allow_nullable_key = 1;
 
 CREATE TABLE IF NOT EXISTS gateway_debug.kafka_api_requests (
   schema_version UInt16,
