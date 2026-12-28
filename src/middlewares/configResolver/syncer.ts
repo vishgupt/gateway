@@ -34,6 +34,7 @@ export class WorkspaceSyncer {
   private now: () => number;
   private instanceId: string;
   private sharedCache: SharedConfigCacheLike | null;
+  private inflightFetches = new Map<string, Promise<SignedDeployment | null>>();
 
   constructor(private opts: SyncerOptions) {
     this.now = opts.now ?? (() => Date.now());
@@ -144,8 +145,8 @@ export class WorkspaceSyncer {
     bundle: DeploymentBundle,
     version: number,
     shared?: { write: boolean; token?: string | null; publish?: boolean }
-  ) {
-    if (!this.sharedCache || !shared?.write) return;
+  ): Promise<boolean> {
+    if (!this.sharedCache || !shared?.write) return true;
     const keyEntries: Array<[string, string]> = [];
     for (const [keyId, key] of Object.entries(bundle.keys ?? {})) {
       if (key?.keyHash) keyEntries.push([key.keyHash, keyId]);
@@ -158,11 +159,13 @@ export class WorkspaceSyncer {
         keyEntries,
         configIds: Object.keys(bundle.routingConfigs ?? {}),
       });
-      if (applied && shared.publish) {
+      if (!applied) return false;
+      if (shared.publish) {
         await this.sharedCache.publishInvalidation(workspaceId, version);
       }
+      return true;
     } catch {
-      // shared cache is disposable; keep serving from local state
+      return false;
     }
   }
 
@@ -184,12 +187,6 @@ export class WorkspaceSyncer {
     );
     await this.opts.store.set(deploymentKey(workspaceId, version), deployment);
     await this.indexBundleKeys(workspaceId, deployment.bundle);
-    await this.syncSharedDirectories(
-      workspaceId,
-      deployment.bundle,
-      version,
-      shared
-    );
     this.snapshots.set(workspaceId, {
       version,
       signedManifest: {
@@ -199,6 +196,15 @@ export class WorkspaceSyncer {
       bundle: deployment.bundle,
       lastCheckedAt: this.now(),
     });
+    const sharedOk = await this.syncSharedDirectories(
+      workspaceId,
+      deployment.bundle,
+      version,
+      shared
+    );
+    if (shared.write && !sharedOk) {
+      throw new Error('shared_directory_write_failed');
+    }
     await this.reportSync(ctx, {
       workspaceId,
       version,
@@ -285,6 +291,26 @@ export class WorkspaceSyncer {
     }
   }
 
+  private fetchDeploymentWithSingleflight(
+    ctx: SyncContext,
+    workspaceId: string,
+    version: number
+  ): Promise<SignedDeployment | null> {
+    const key = `${workspaceId}@${version}`;
+    const existing = this.inflightFetches.get(key);
+    if (existing) return existing;
+    const promise = this.opts.client.fetchDeployment(ctx, workspaceId, version);
+    this.inflightFetches.set(key, promise);
+    promise
+      .finally(() => {
+        if (this.inflightFetches.get(key) === promise) {
+          this.inflightFetches.delete(key);
+        }
+      })
+      .catch(() => {});
+    return promise;
+  }
+
   private snapshotToDeployment(snapshot: Snapshot): SignedDeployment {
     return {
       manifest: snapshot.signedManifest.manifest,
@@ -304,7 +330,7 @@ export class WorkspaceSyncer {
     }
   ): Promise<boolean> {
     try {
-      const deployment = await this.opts.client.fetchDeployment(
+      const deployment = await this.fetchDeploymentWithSingleflight(
         ctx,
         workspaceId,
         version

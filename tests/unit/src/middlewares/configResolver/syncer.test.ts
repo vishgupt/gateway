@@ -389,4 +389,69 @@ describe('WorkspaceSyncer', () => {
     expect(await shared.setVersion('ws-version', 4)).toBe(true);
     expect(shared.versions.get('ws-version')).toBe(4);
   });
+
+  it('deduplicates concurrent content fetches for the same workspace/version', async () => {
+    const client = makeClient();
+    const syncer = new WorkspaceSyncer({
+      client,
+      store: createDeploymentStore(),
+      pollIntervalMs: 1000,
+      sharedCache: null,
+    });
+    const b = bundle('ws-sf', {
+      routingConfigs: { 'cfg-1': { config: { provider: 'openai' } } },
+    });
+    const dep = signedTestDeployment('ws-sf', 1, b);
+    let calls = 0;
+    client.fetchDeployment.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          setTimeout(() => {
+            calls += 1;
+            resolve(dep);
+          }, 10);
+        })
+    );
+    await Promise.all([
+      syncer.applyDeployment('ws-sf', 1, ctx),
+      syncer.applyDeployment('ws-sf', 1, ctx),
+    ]);
+    expect(calls).toBe(1);
+    expect(syncer.getSnapshot('ws-sf')?.version).toBe(1);
+  });
+
+  it('does not mark directories ready when a shared write fails', async () => {
+    const shared = createMemorySharedConfigCache();
+    const client = makeClient();
+    const syncer = new WorkspaceSyncer({
+      client,
+      store: createDeploymentStore(shared),
+      pollIntervalMs: 1000,
+      sharedCache: shared,
+      instanceId: 'leader',
+    });
+    const b = bundle('ws-fail', {
+      keys: {
+        k1: {
+          keyId: 'k1',
+          keyHash: 'h1',
+          status: 'active',
+          scopes: [],
+          defaultRoutingConfigId: null,
+          expiresAt: null,
+          policies: { rules: [] },
+        },
+      },
+    });
+    (shared as any).applyWorkspaceDirectories = jest
+      .fn()
+      .mockRejectedValue(new Error('redis down'));
+    client.fetchActiveDeployments.mockResolvedValueOnce({ 'ws-fail': 1 });
+    client.fetchDeployment.mockResolvedValueOnce(
+      signedTestDeployment('ws-fail', 1, b)
+    );
+    await syncer.pollDue(ctx);
+    expect(syncer.getSnapshot('ws-fail')?.version).toBe(1);
+    expect(await shared.getDirectoryReadiness()).toBeNull();
+  });
 });

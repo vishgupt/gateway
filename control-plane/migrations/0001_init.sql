@@ -135,7 +135,7 @@ END;
 $$ LANGUAGE plpgsql;
 
 CREATE TRIGGER workspaces_validate_active_deployment
-  BEFORE UPDATE OF active_deployment_id ON workspaces
+  BEFORE INSERT OR UPDATE OF active_deployment_id ON workspaces
   FOR EACH ROW
   EXECUTE FUNCTION validate_workspace_active_deployment();
 

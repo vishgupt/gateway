@@ -849,4 +849,15 @@ describe('workspace deployments', () => {
       )
     ).rejects.toMatchObject({ code: '23505' });
   });
+
+  it('rejects inserting a workspace with an invalid active deployment pointer', async () => {
+    if (!DB_URL) return;
+    await expect(
+      pool.query(
+        `INSERT INTO workspaces (org_id, name, active_deployment_id)
+         VALUES ($1, 'bad-active-pointer', '11111111-1111-1111-1111-111111111111')`,
+        [orgId]
+      )
+    ).rejects.toMatchObject({ code: '23514' });
+  });
 });
