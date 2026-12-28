@@ -7,9 +7,9 @@ const INSTANCE_ID =
 
 export function buildAuditEvent(
   state: AuditContextState,
-  now: () => number
+  now: () => number,
+  completedAt: number = now()
 ): AuditEvent {
-  const completedAt = now();
   const durationMs =
     state.durationMs ?? Math.max(0, completedAt - state.startedAt);
   const statusCode = state.statusCode ?? 0;

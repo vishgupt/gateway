@@ -28,7 +28,33 @@ function emitOnce(c: Context, emitter: AuditEmitter, now: () => number): void {
   const completedAt = now();
   state.durationMs =
     state.durationMs ?? Math.max(0, completedAt - state.startedAt);
-  emitter.emit(buildAuditEvent(state, now));
+  emitter.emit(buildAuditEvent(state, now, completedAt));
+}
+
+function wrapStreamForAbort(
+  stream: ReadableStream<Uint8Array>,
+  onAbort: () => void
+): ReadableStream<Uint8Array> {
+  const reader = stream.getReader();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(value);
+      } catch (error) {
+        onAbort();
+        controller.error(error);
+      }
+    },
+    cancel(reason) {
+      onAbort();
+      return reader.cancel(reason);
+    },
+  });
 }
 
 function shouldRecordStreamUsage(res: Response): boolean {
@@ -120,6 +146,8 @@ export function createAuditMiddleware(
         | undefined;
       const recordUsage = shouldRecordStreamUsage(res);
       let usageDone = Promise.resolve();
+      let completed = false;
+      let aborted = false;
       const tapped = tapSseUsage(
         res.body,
         (usage) => {
@@ -127,10 +155,18 @@ export function createAuditMiddleware(
           usageDone = recordObservedUsage(c, usage, meta).catch(() => {});
         },
         () => {
+          completed = true;
           void usageDone.finally(() => emitOnce(c, emitter, now));
         }
       );
-      c.res = new Response(tapped, {
+      const abortable = wrapStreamForAbort(tapped, () => {
+        if (completed || aborted) return;
+        aborted = true;
+        state.outcome = 'aborted';
+        if (!state.statusCode) state.statusCode = 499;
+        void usageDone.finally(() => emitOnce(c, emitter, now));
+      });
+      c.res = new Response(abortable, {
         status: res.status,
         statusText: res.statusText,
         headers: res.headers,

@@ -1,5 +1,16 @@
 import { Hono } from 'hono';
-import { createAuditMiddleware } from '../../../../../src/middlewares/audit';
+
+jest.mock('jose', () => ({
+  jwtVerify: jest.fn(),
+  importJWK: jest.fn(),
+}));
+
+import app from '../../../../../src/index';
+import {
+  createAuditMiddleware,
+  getDefaultAuditEmitter,
+  setDefaultAuditEmitter,
+} from '../../../../../src/middlewares/audit';
 import type { AuditEvent } from '../../../../../src/middlewares/audit/types';
 import {
   markAuditFailure,
@@ -141,6 +152,7 @@ describe('auditMiddleware', () => {
       headers: Record<string, string>;
     }> = [
       { status: 200, headers: { 'x-portkey-cache-status': 'HIT' } },
+      { status: 246, headers: {} },
       { status: 500, headers: {} },
     ];
     for (const scenario of scenarios) {
@@ -168,6 +180,104 @@ describe('auditMiddleware', () => {
         stream: true,
         usage_available: false,
       });
+    }
+  });
+
+  it('emits one aborted event when an SSE stream is cancelled', async () => {
+    const events: AuditEvent[] = [];
+    const emitter = makeEmitter(events);
+    const app = new Hono();
+    app.use('/v1/*', createAuditMiddleware({ emitter }));
+    app.post('/v1/stream', (c) => {
+      const encoder = new TextEncoder();
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode('data: {"choices":[]}\n\n'));
+        },
+      });
+      return new Response(body, {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    });
+    const res = await app.request('/v1/stream', { method: 'POST' });
+    const reader = res.body!.getReader();
+    await reader.read();
+    await reader.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      stream: true,
+      outcome: 'aborted',
+      status_code: 200,
+    });
+  });
+
+  it('emits provider_error and rethrows when a handler throws', async () => {
+    const events: AuditEvent[] = [];
+    const emitter = makeEmitter(events);
+    const app = new Hono();
+    app.onError((err, c) => c.text(err.message, 500));
+    app.use('/v1/*', createAuditMiddleware({ emitter }));
+    app.post('/v1/throw', () => {
+      throw new Error('boom');
+    });
+    const res = await app.request('/v1/throw', { method: 'POST' });
+    expect(res.status).toBe(500);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      status_code: 500,
+      outcome: 'provider_error',
+      error_code: 'provider_error',
+    });
+  });
+
+  it('uses a consistent completion timestamp for duration and occurred_at', async () => {
+    const events: AuditEvent[] = [];
+    const emitter = makeEmitter(events);
+    let tick = 0;
+    const now = () => 1000 + tick++ * 1000;
+    const app = new Hono();
+    app.use('/v1/*', createAuditMiddleware({ emitter, now }));
+    app.post('/v1/test', (c) => c.json({ ok: true }));
+    const res = await app.request('/v1/test', { method: 'POST' });
+    expect(res.status).toBe(200);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      occurred_at: new Date(3000).toISOString(),
+      duration_ms: 2000,
+      ttfb_ms: 1000,
+    });
+  });
+
+  it('audits /v1/models requests through the main app wiring', async () => {
+    const events: AuditEvent[] = [];
+    const previousEmitter = getDefaultAuditEmitter();
+    const originalFetch = global.fetch;
+    const originalAlb = process.env.ALBUS_BASEPATH;
+    process.env.ALBUS_BASEPATH = 'http://alb.local';
+    global.fetch = jest.fn().mockResolvedValue(
+      new Response(JSON.stringify({ data: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    ) as any;
+    setDefaultAuditEmitter(makeEmitter(events));
+    try {
+      const res = await app.request('/v1/models');
+      expect(res.status).toBe(200);
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({
+        endpoint: '/v1/models',
+        method: 'GET',
+        status_code: 200,
+        outcome: 'success',
+      });
+    } finally {
+      setDefaultAuditEmitter(previousEmitter);
+      global.fetch = originalFetch;
+      if (originalAlb === undefined) delete process.env.ALBUS_BASEPATH;
+      else process.env.ALBUS_BASEPATH = originalAlb;
     }
   });
 });
