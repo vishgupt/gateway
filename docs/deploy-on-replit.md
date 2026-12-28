@@ -31,8 +31,7 @@ Let's try making a chat completions call to OpenAI through the AI gateway:
 
 ```sh
 curl 'https://chosen-subdomain.replit.app/v1/chat/completions' \
-  -H 'x-portkey-provider: openai' \
-  -H "Authorization: Bearer $OPENAI_KEY" \
+  -H "x-portkey-api-key: $PORTKEY_API_KEY" \
   -H 'Content-Type: application/json' \
   -d '{"messages": [{"role": "user","content": "Say this is test."}], "max_tokens": 20, "model": "gpt-4"}'
 ```

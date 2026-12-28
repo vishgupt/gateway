@@ -1,10 +1,8 @@
 export const createDefaultHeaders = (
-  provider: string,
-  authorization: string
+  _provider: string,
+  _authorization: string
 ) => {
   return {
-    'x-portkey-provider': provider,
-    Authorization: authorization,
     'Content-Type': 'application/json',
   };
 };

@@ -24,8 +24,6 @@ export class RequestBuilder {
     };
     this.requestHeaders = {
       'Content-Type': 'application/json',
-      'x-portkey-provider': 'anthropic',
-      Authorization: `Bearer ${creds.anthropic.apiKey}`,
       'x-portkey-api-key': creds.portkey.apiKey,
     };
     this._method = 'POST';
@@ -100,26 +98,14 @@ export class RequestBuilder {
     return this;
   }
 
-  provider(provider: string) {
-    this.requestHeaders['x-portkey-provider'] = provider;
-    if (provider === 'openai') {
-      this.apiKey(creds.openai.apiKey);
-    } else if (provider === 'anthropic') {
-      this.apiKey(creds.anthropic.apiKey);
-    }
+  provider(_provider: string) {
     return this;
   }
 
   providerHeaders(providerHeaders: Record<string, string>) {
-    // for each key, switch all underscores to hyphens
-    // and prepend with x-portkey-
-    const _providerHeaders: any = {};
-    for (const [key, value] of Object.entries(providerHeaders)) {
-      _providerHeaders[`x-portkey-${key.replace(/_/g, '-')}`] = value;
-    }
     this.requestHeaders = {
       ...this.requestHeaders,
-      ..._providerHeaders,
+      ...providerHeaders,
     };
     return this;
   }
@@ -132,12 +118,7 @@ export class RequestBuilder {
     return this;
   }
 
-  apiKey(apiKey: string) {
-    if (apiKey) {
-      this.requestHeaders['Authorization'] = `Bearer ${apiKey}`;
-    } else {
-      delete this.requestHeaders['Authorization'];
-    }
+  apiKey(_apiKey: string) {
     return this;
   }
 
@@ -152,14 +133,6 @@ export class RequestBuilder {
 
   config(config: any) {
     this._client.config = config;
-    // Create headers for this config
-    const configHeader = {
-      'x-portkey-config': JSON.stringify(config),
-    };
-    this.requestHeaders = {
-      ...this.requestHeaders,
-      ...configHeader,
-    };
     return this;
   }
 }

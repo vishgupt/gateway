@@ -803,17 +803,17 @@ deployment share one in-flight request to config-service.
 
 ## 10. Request resolution
 
-Production/control-plane behavior only resolves requests through API keys.
+All data-plane requests require control-plane API key resolution. Standalone/header-based configuration mode is removed.
 
 ### 10.1 Control-plane mode
 
 When `CONFIG_SERVICE_URL` is configured:
 
 ```text
-1. If x-portkey-config header is present:
-     -> 400 config_header_not_supported
+1. If CONFIG_SERVICE_URL is not configured:
+     -> 503 config_unavailable (Node startup fails fast)
 2. If no x-portkey-api-key:
-     -> next() (no control-plane resolution)
+     -> 401 missing_api_key
 3. keyHash = sha256(apiKey)
 4. Check local L1 keyMap
 5. On miss:
@@ -841,20 +841,13 @@ When `CONFIG_SERVICE_URL` is configured:
 11. next()
 ```
 
-Routing config selection comes only from the key artifact; callers cannot
-supply a config ID or inline config in control-plane mode.
+Routing config selection comes only from the key artifact. Legacy headers
+such as x-portkey-config and x-portkey-provider are ignored.
 
-### 10.2 Standalone mode
+### 10.2 Standalone mode (removed)
 
-When `CONFIG_SERVICE_URL` is not configured:
-
-```text
-configResolver returns next() immediately
-```
-
-Existing inline `x-portkey-config` handling elsewhere in the gateway remains
-available for standalone/testing use. It is not part of control-plane
-production resolution.
+Standalone/header-based configuration is no longer supported. The data plane
+requires a control service and manifest verification keys at startup.
 
 ---
 
@@ -892,6 +885,7 @@ The control plane does not use Redis.
 | Older version apply | Rejected by monotonic version CAS |
 | Shared directory write failure | `shared_directory_write_failed`; local snapshot kept; readiness cleared |
 | Workspace removed | `version = 0` tombstone; followers evict local state |
+| Missing x-portkey-api-key | `401 missing_api_key` |
 | Directory miss + ready | `401 invalid_api_key` |
 | Directory miss + not ready | `503 config_unavailable` |
 | L2 deployment missing but keydir known | Fetch content from config-service (singleflight) |
@@ -919,9 +913,6 @@ When running in node with `CONFIG_SERVICE_URL` configured:
   ```json
   { "ok": false, "status": "degraded", "directoryReady": false }
   ```
-
-When control plane sync is not configured, returns `200` with
-`directoryReady: true`.
 
 Load balancers should use `/health` as a readiness probe so cold pods do not
 receive traffic before Redis directories are ready.
@@ -951,7 +942,7 @@ Shared Redis must be treated as a trusted internal dependency.
 In control-plane mode:
 
 - only API keys resolve workspaces,
-- `x-portkey-config` inline/config-ID headers are rejected,
+- legacy configuration headers are ignored,
 - key hashes only are stored in directories and key artifacts,
 - plaintext API keys never reach the data plane.
 

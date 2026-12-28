@@ -90,6 +90,8 @@ Tests are organized by component:
 
 The gateway uses `conf.json` for runtime configuration. Sample config available in `conf_sample.json`.
 
+The data plane is control-plane-only: `CONFIG_SERVICE_URL`, `MANIFEST_PUBLIC_KEYS`, and `x-portkey-api-key` are required. Provider credentials, routing, guardrails, forward-header allowlists, cache, retry, timeouts, and host configuration come from control-plane deployment bundles; legacy standalone headers are ignored (see `docs/superpowers/specs/2026-12-27-control-plane-only-config-design.md`).
+
 For local UI hardening, set `admin_token` in `conf.json`. The `/public` UI uses this token to establish an in-memory admin session. API audit/debug events are emitted as NDJSON, written to the shared `data-plane-logs` volume at `/var/log/gateway/audit.ndjson` in Compose, and consumed by the always-on Vector sidecar read-only (no Docker socket). Kafka and ClickHouse remain behind the optional `logging` profile (see `docs/superpowers/specs/2026-12-27-unified-api-logging-design.md`); the old UI log stream has been removed.
 
 Key environment variables and configuration handled through Hono's adapter system for multi-environment deployment.
