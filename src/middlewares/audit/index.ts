@@ -14,22 +14,59 @@ import {
   captureAuditDebugStream,
 } from './debugCapture';
 
-let lastDropLogAt = 0;
-let droppedSinceLog = 0;
+interface DropErrorDetails {
+  message?: string;
+  code?: string;
+  path?: string;
+  syscall?: string;
+}
 
-function reportEmitterDrop(
+function describeDropError(error: unknown): DropErrorDetails | undefined {
+  if (error === undefined || error === null) return undefined;
+  if (typeof error === 'object') {
+    const source = error as Record<string, unknown>;
+    const details: DropErrorDetails = {};
+    if (typeof source.message === 'string') details.message = source.message;
+    if (typeof source.code === 'string') details.code = source.code;
+    if (typeof source.path === 'string') details.path = source.path;
+    if (typeof source.syscall === 'string') details.syscall = source.syscall;
+    if (Object.keys(details).length > 0) return details;
+  }
+  return { message: String(error) };
+}
+
+export function createEmitterDropReporter(
+  options: {
+    warn?: (message: string) => void;
+    now?: () => number;
+    rateLimitMs?: number;
+  } = {}
+): (
   event: ReturnType<typeof buildAuditEvent>,
-  kind: 'debug' | 'audit'
-): void {
-  droppedSinceLog++;
-  const now = Date.now();
-  if (lastDropLogAt !== 0 && now - lastDropLogAt < 1000) return;
-  lastDropLogAt = now;
-  const count = droppedSinceLog;
-  droppedSinceLog = 0;
-  try {
-    console.error(
-      JSON.stringify({
+  kind: 'debug' | 'audit',
+  error?: unknown
+) => void {
+  const warn = options.warn ?? ((message: string) => console.error(message));
+  const now = options.now ?? (() => Date.now());
+  const rateLimitMs = options.rateLimitMs ?? 1000;
+  let lastDropLogAt = 0;
+  let droppedSinceLog = 0;
+  let lastError: DropErrorDetails | undefined;
+
+  return (event, kind, error) => {
+    droppedSinceLog++;
+    if (error !== undefined && error !== null) {
+      lastError = describeDropError(error);
+    }
+    const current = now();
+    if (lastDropLogAt !== 0 && current - lastDropLogAt < rateLimitMs) return;
+    lastDropLogAt = current;
+    const count = droppedSinceLog;
+    droppedSinceLog = 0;
+    const errorDetails = lastError;
+    lastError = undefined;
+    try {
+      const payload: Record<string, unknown> = {
         level: 'warn',
         component: 'audit_emitter',
         event: 'event_dropped',
@@ -37,10 +74,14 @@ function reportEmitterDrop(
         dropped: count,
         event_id: event.event_id,
         event_type: event.event_type,
-      })
-    );
-  } catch {}
+      };
+      if (errorDetails) payload.error = errorDetails;
+      warn(JSON.stringify(payload));
+    } catch {}
+  };
 }
+
+const reportEmitterDrop = createEmitterDropReporter();
 
 let defaultEmitter: AuditEmitter = createDefaultAuditEmitter({
   onDrop: reportEmitterDrop,

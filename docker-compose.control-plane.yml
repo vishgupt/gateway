@@ -93,8 +93,8 @@ services:
       CONFIG_SERVICE_TOKEN: ${CONFIG_SERVICE_TOKEN:-dev-config-service-token}
       MANIFEST_PUBLIC_KEYS: ${MANIFEST_PUBLIC_KEYS}
       AUDIT_LOG_FILE: /var/log/gateway/audit.ndjson
-      AUDIT_LOG_MAX_BYTES: '104857600'
-      AUDIT_LOG_MAX_FILES: '3'
+      AUDIT_LOG_MAX_BYTES: '${AUDIT_LOG_MAX_BYTES:-104857600}'
+      AUDIT_LOG_MAX_FILES: '${AUDIT_LOG_MAX_FILES:-3}'
     ports:
       - '${DATA_PLANE_HOST}:${DATA_PLANE_PORT}:${DATA_PLANE_PORT}'
     volumes:
@@ -162,9 +162,11 @@ services:
     image: timberio/vector:0.39.0-alpine
     depends_on:
       - data-plane
+    restart: unless-stopped
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-local}
       REGION: ${REGION:-}
+      VECTOR_NODE: ${VECTOR_NODE:-local}
       DATA_PLANE_POD: data-plane
       DATA_PLANE_CONTAINER: data-plane
     volumes:

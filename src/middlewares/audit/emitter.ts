@@ -17,7 +17,11 @@ export interface AuditEmitterOptions {
   waitForDrain?: (callback: () => void) => void | (() => void);
   maxQueueSize?: number;
   now?: () => number;
-  onDrop?: (event: AuditEvent, kind: 'debug' | 'audit') => void;
+  onDrop?: (
+    event: AuditEvent,
+    kind: 'debug' | 'audit',
+    error?: unknown
+  ) => void;
 }
 
 export interface AuditEmitter {
@@ -190,7 +194,7 @@ export function createAuditEmitter(
         if (usesCallback) pendingWrites = Math.max(0, pendingWrites - 1);
         if (error) {
           metrics.droppedAudit++;
-          options.onDrop?.(entry.event, 'audit');
+          options.onDrop?.(entry.event, 'audit', error);
         } else {
           metrics.written++;
         }

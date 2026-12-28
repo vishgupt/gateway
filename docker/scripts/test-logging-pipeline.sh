@@ -6,6 +6,11 @@ WAIT_ATTEMPTS="${WAIT_ATTEMPTS:-60}"
 WAIT_INTERVAL="${WAIT_INTERVAL:-2}"
 OCCURRED_AT="${OCCURRED_AT:-$(date -u +%Y-%m-%dT%H:%M:%S.000Z)}"
 RUN_ID="$(date +%s)-$$"
+SMOKE_AUDIT_LOG_MAX_BYTES="${SMOKE_AUDIT_LOG_MAX_BYTES:-4096}"
+SMOKE_AUDIT_LOG_MAX_FILES="${SMOKE_AUDIT_LOG_MAX_FILES:-5}"
+DP_REQUEST_COUNT="${DP_REQUEST_COUNT:-10}"
+export AUDIT_LOG_MAX_BYTES="$SMOKE_AUDIT_LOG_MAX_BYTES"
+export AUDIT_LOG_MAX_FILES="$SMOKE_AUDIT_LOG_MAX_FILES"
 
 wait_for() {
   local description="$1"
@@ -38,12 +43,30 @@ wait_for_count() {
   wait_for "$description" $COMPOSE exec -T clickhouse clickhouse-client --query "$query"
 }
 
-if $COMPOSE config 2>/dev/null | grep -q '/var/run/docker.sock'; then
+dlq_contains() {
+  local marker="$1"
+  local output
+  output="$($COMPOSE exec -T kafka \
+    /opt/kafka/bin/kafka-console-consumer.sh \
+    --bootstrap-server kafka:9092 \
+    --topic gateway.api.dlq \
+    --from-beginning \
+    --timeout-ms 3000 2>/dev/null || true)"
+  printf '%s\n' "$output" | grep -Fq "$marker"
+}
+
+compose_config=""
+if ! compose_config="$($COMPOSE config)"; then
+  echo "docker compose config failed" >&2
+  exit 1
+fi
+if printf '%s\n' "$compose_config" | grep -q '/var/run/docker.sock'; then
   echo "Docker socket must not be mounted" >&2
   exit 1
 fi
 
-$COMPOSE up -d kafka kafka-init clickhouse vector data-plane
+$COMPOSE up -d kafka kafka-init clickhouse
+$COMPOSE up -d --force-recreate data-plane vector
 
 wait_for "ClickHouse" $COMPOSE exec -T clickhouse clickhouse-client --query "SELECT 1"
 wait_for "Kafka topic gateway.api.audit" $COMPOSE exec -T kafka \
@@ -74,16 +97,60 @@ echo "Tables:"
 clickhouse_query "SHOW TABLES FROM gateway_audit"
 clickhouse_query "SHOW TABLES FROM gateway_debug"
 
-DP_REQUEST_ID="smoke-dp-${RUN_ID}"
-echo "Exercising data-plane -> Vector -> Kafka -> ClickHouse with request ${DP_REQUEST_ID}..."
-wait_for "data-plane audited rejection request" $COMPOSE exec -T data-plane node -e \
-  "fetch('http://127.0.0.1:8787/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json','x-portkey-config':'{}','x-request-id':'${DP_REQUEST_ID}'},body:'{}'}).then(r=>process.exit(r.status===400?0:1)).catch(()=>process.exit(1))"
+DP_REQUEST_PREFIX="smoke-dp-${RUN_ID}"
+echo "Exercising data-plane -> shared file (rotation) -> Vector -> Kafka -> ClickHouse with ${DP_REQUEST_COUNT} requests (${DP_REQUEST_PREFIX}-*)..."
+wait_for "data-plane audited rejection requests" $COMPOSE exec -T data-plane node -e '
+(async () => {
+  const prefix = process.argv[1];
+  const count = Number(process.argv[2]);
+  for (let i = 1; i <= count; i++) {
+    const res = await fetch("http://127.0.0.1:8787/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-portkey-config": "{}",
+        "x-request-id": `${prefix}-${i}`
+      },
+      body: "{}"
+    });
+    if (res.status !== 400) process.exit(1);
+  }
+})().catch(() => process.exit(1));
+' "$DP_REQUEST_PREFIX" "$DP_REQUEST_COUNT"
 wait_for "data-plane audit log file" $COMPOSE exec -T data-plane \
   test -s /var/log/gateway/audit.ndjson
-wait_for_count "data-plane audit row in ClickHouse" \
-  "SELECT throwIf(count() = 0, 'data-plane audit event missing') FROM gateway_audit.api_requests WHERE request_id = '${DP_REQUEST_ID}' AND outcome = 'config_rejected' AND error_code = 'config_header_not_supported'"
-wait_for_count "audit row has sidecar file metadata" \
-  "SELECT throwIf(count() = 0, 'sidecar metadata missing') FROM gateway_audit.api_requests WHERE request_id = '${DP_REQUEST_ID}' AND container = 'data-plane' AND pod = 'data-plane'"
+wait_for "rotated audit log file containing first request" $COMPOSE exec -T data-plane \
+  sh -c "grep -q '${DP_REQUEST_PREFIX}-1' /var/log/gateway/audit.ndjson.*"
+sleep "$WAIT_INTERVAL"
+DP_TRIGGER_REQUEST_ID="${DP_REQUEST_PREFIX}-trigger"
+wait_for "data-plane post-rotation trigger request" $COMPOSE exec -T data-plane node -e '
+(async () => {
+  const res = await fetch("http://127.0.0.1:8787/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-portkey-config": "{}",
+      "x-request-id": process.argv[1]
+    },
+    body: "{}"
+  });
+  if (res.status !== 400) process.exit(1);
+})().catch(() => process.exit(1));
+' "$DP_TRIGGER_REQUEST_ID"
+DP_TOTAL=$((DP_REQUEST_COUNT + 1))
+wait_for_count "rotated data-plane audit row in ClickHouse" \
+  "SELECT throwIf(count() = 0, 'rotated data-plane audit event missing') FROM gateway_audit.api_requests WHERE request_id = '${DP_REQUEST_PREFIX}-1'"
+wait_for_count "data-plane audit rows in ClickHouse" \
+  "SELECT throwIf(count() != ${DP_TOTAL}, 'data-plane audit events missing') FROM gateway_audit.api_requests WHERE request_id LIKE '${DP_REQUEST_PREFIX}-%' AND outcome = 'config_rejected' AND error_code = 'config_header_not_supported'"
+wait_for_count "audit rows have sidecar file metadata" \
+  "SELECT throwIf(count() != ${DP_TOTAL}, 'sidecar metadata missing') FROM gateway_audit.api_requests WHERE request_id LIKE '${DP_REQUEST_PREFIX}-%' AND container = 'data-plane' AND pod = 'data-plane'"
+
+MALFORMED_FILE_MARKER="not-json-file-${RUN_ID}"
+echo "Appending malformed line ${MALFORMED_FILE_MARKER} to sidecar audit log file..."
+$COMPOSE exec -T data-plane sh -c \
+  "printf '%s\\n' '${MALFORMED_FILE_MARKER}' >> /var/log/gateway/audit.ndjson"
+wait_for "malformed file-source line routed to Kafka DLQ" \
+  dlq_contains "$MALFORMED_FILE_MARKER"
 
 AUDIT_EVENT_ID="smoke-audit-${RUN_ID}"
 echo "Publishing audit smoke event ${AUDIT_EVENT_ID}..."

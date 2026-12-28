@@ -109,6 +109,107 @@ describe('createRotatingFileWriter', () => {
     expect(err).toBeInstanceOf(Error);
   });
 
+  it('reports rotation rename failures through the callback', async () => {
+    const filePath = join(dir, 'audit.ndjson');
+    const writer = createRotatingFileWriter({
+      filePath,
+      maxBytes: 10,
+      maxFiles: 2,
+    });
+    await writeLine(writer, '{"a":1}\n');
+
+    const originalRename = fsPromises.rename;
+    (fsPromises as any).rename = async () => {
+      const error: any = new Error('rename denied');
+      error.code = 'EACCES';
+      error.path = `${filePath}.1`;
+      throw error;
+    };
+    try {
+      const err = await new Promise<any>((resolve) => {
+        writer('{"b":2}\n', (error) => resolve(error));
+      });
+      expect(err).toBeInstanceOf(Error);
+      expect(err.code).toBe('EACCES');
+      expect(err.path).toBe(`${filePath}.1`);
+      expect(readFileSync(filePath, 'utf8')).toBe('{"a":1}\n');
+    } finally {
+      (fsPromises as any).rename = originalRename;
+    }
+  });
+
+  it('writes the full buffer across partial handle writes', async () => {
+    const filePath = join(dir, 'audit.ndjson');
+    const originalOpen = fsPromises.open;
+    let writeCalls = 0;
+    (fsPromises as any).open = async (...args: any[]) => {
+      const real = await (originalOpen as any).apply(fsPromises, args);
+      return {
+        write: async (
+          buffer: Buffer,
+          offset: number,
+          length: number,
+          position: any
+        ) => {
+          writeCalls++;
+          const chunk = writeCalls === 1 ? Math.min(3, length) : length;
+          return real.write(buffer, offset, chunk, position);
+        },
+        close: () => real.close(),
+      };
+    };
+    try {
+      const writer = createRotatingFileWriter({ filePath });
+      const line = '{"event_id":"partial-write-line"}\n';
+      await writeLine(writer, line);
+      expect(writeCalls).toBeGreaterThan(1);
+      expect(readFileSync(filePath, 'utf8')).toBe(line);
+    } finally {
+      (fsPromises as any).open = originalOpen;
+    }
+  });
+
+  it('counts writer errors as drops and passes the error to onDrop', async () => {
+    const filePath = join(dir, 'audit.ndjson');
+    const originalRename = fsPromises.rename;
+    const writer = createRotatingFileWriter({
+      filePath,
+      maxBytes: 10,
+      maxFiles: 2,
+    });
+    const drops: Array<{ id: string; kind: string; error: any }> = [];
+    const emitter = createAuditEmitter({
+      write: writer,
+      onDrop: (evt, kind, error) =>
+        drops.push({ id: evt.event_id, kind, error }),
+    });
+
+    emitter.emit(event({ event_id: 'a' }));
+    await emitter.flush();
+
+    (fsPromises as any).rename = async () => {
+      const error: any = new Error('rename denied');
+      error.code = 'EACCES';
+      error.path = `${filePath}.1`;
+      throw error;
+    };
+    try {
+      emitter.emit(event({ event_id: 'b' }));
+      await emitter.flush();
+      expect(emitter.getMetrics()).toMatchObject({
+        written: 1,
+        droppedAudit: 1,
+      });
+      expect(drops).toHaveLength(1);
+      expect(drops[0]).toMatchObject({ id: 'b', kind: 'audit' });
+      expect(drops[0].error).toBeInstanceOf(Error);
+      expect(drops[0].error.code).toBe('EACCES');
+      expect(drops[0].error.path).toBe(`${filePath}.1`);
+    } finally {
+      (fsPromises as any).rename = originalRename;
+    }
+  });
+
   it('signals backpressure while an async write is pending', async () => {
     const filePath = join(dir, 'audit.ndjson');
     const writer = createRotatingFileWriter({ filePath });

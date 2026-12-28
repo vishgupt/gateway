@@ -6,6 +6,7 @@ sources:
     include:
       - /var/log/gateway/audit.ndjson*
     read_from: beginning
+    max_line_bytes: 1048576
 
 transforms:
   parse_event:
@@ -14,8 +15,11 @@ transforms:
     source: |
       container = get_env_var("DATA_PLANE_CONTAINER") ?? "data-plane"
       pod = get_env_var("DATA_PLANE_POD") ?? container
-      node = .host
-      if node == null {
+      node = get_env_var("VECTOR_NODE") ?? ""
+      if node == "" {
+        node = .host
+      }
+      if node == null || node == "" {
         node = get_env_var("HOSTNAME") ?? "local"
       }
       raw_message = .message

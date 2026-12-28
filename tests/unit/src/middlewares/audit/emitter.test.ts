@@ -1,4 +1,5 @@
 import { createAuditEmitter } from '../../../../../src/middlewares/audit/emitter';
+import { createEmitterDropReporter } from '../../../../../src/middlewares/audit/index';
 import type { AuditEvent } from '../../../../../src/middlewares/audit/types';
 
 function event(overrides: Partial<AuditEvent> = {}): AuditEvent {
@@ -366,6 +367,36 @@ describe('createAuditEmitter', () => {
     expect(emitter.getMetrics().written).toBe(1);
   });
 
+  it('passes write errors to onDrop', async () => {
+    const dropped: Array<{ id: string; kind: string; error: any }> = [];
+    const callbacks: Array<(err?: unknown) => void> = [];
+    const emitter = createAuditEmitter({
+      write: (line, cb) => {
+        callbacks.push(cb!);
+        return true;
+      },
+      onDrop: (evt, kind, error) =>
+        dropped.push({ id: evt.event_id, kind, error }),
+    });
+
+    emitter.emit(event({ event_id: 'a' }));
+    await tick();
+    const failure = Object.assign(new Error('ENOSPC'), {
+      code: 'ENOSPC',
+      path: '/var/log/gateway/audit.ndjson',
+    });
+    callbacks.shift()!(failure);
+    await emitter.flush();
+
+    expect(dropped).toHaveLength(1);
+    expect(dropped[0]).toMatchObject({ id: 'a', kind: 'audit' });
+    expect(dropped[0].error).toBe(failure);
+    expect(emitter.getMetrics()).toMatchObject({
+      written: 0,
+      droppedAudit: 1,
+    });
+  });
+
   it('returns a deterministic disabled emitter when process stdout is unavailable', async () => {
     const originalDescriptor = Object.getOwnPropertyDescriptor(
       process,
@@ -396,5 +427,58 @@ describe('createAuditEmitter', () => {
         delete (process as any).stdout;
       }
     }
+  });
+});
+
+describe('createEmitterDropReporter', () => {
+  it('includes file error details in rate-limited structured warnings', () => {
+    const warnings: any[] = [];
+    let now = 1000;
+    const report = createEmitterDropReporter({
+      warn: (message) => warnings.push(JSON.parse(message)),
+      now: () => now,
+      rateLimitMs: 1000,
+    });
+    const error = Object.assign(new Error('disk full'), {
+      code: 'ENOSPC',
+      path: '/var/log/gateway/audit.ndjson',
+      syscall: 'write',
+    });
+
+    report(event({ event_id: 'a' }), 'audit', error);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatchObject({
+      level: 'warn',
+      component: 'audit_emitter',
+      event: 'event_dropped',
+      kind: 'audit',
+      dropped: 1,
+      event_id: 'a',
+      error: {
+        message: 'disk full',
+        code: 'ENOSPC',
+        path: '/var/log/gateway/audit.ndjson',
+        syscall: 'write',
+      },
+    });
+
+    now = 1500;
+    report(event({ event_id: 'b' }), 'audit', error);
+    expect(warnings).toHaveLength(1);
+
+    now = 2500;
+    report(event({ event_id: 'c' }), 'audit');
+    expect(warnings).toHaveLength(2);
+    expect(warnings[1]).toMatchObject({
+      dropped: 2,
+      event_id: 'c',
+      error: { code: 'ENOSPC', message: 'disk full' },
+    });
+
+    now = 4000;
+    report(event({ event_id: 'd' }), 'audit');
+    expect(warnings).toHaveLength(3);
+    expect(warnings[2]).toMatchObject({ dropped: 1, event_id: 'd' });
+    expect(warnings[2].error).toBeUndefined();
   });
 });

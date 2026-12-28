@@ -82,7 +82,19 @@ export function createRotatingFileWriter(
     }
     const handle = await fs.open(filePath, 'a');
     try {
-      await handle.write(buffer, 0, buffer.length, null);
+      let offset = 0;
+      while (offset < buffer.length) {
+        const { bytesWritten } = await handle.write(
+          buffer,
+          offset,
+          buffer.length - offset,
+          null
+        );
+        if (bytesWritten <= 0) {
+          throw new Error('failed to write audit log line: no bytes written');
+        }
+        offset += bytesWritten;
+      }
     } finally {
       await handle.close();
     }
