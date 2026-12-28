@@ -6,6 +6,7 @@ import {
   PriceBundleEntry,
 } from './artifacts';
 import { convertKeysToCamelCase, CONFIG_KEYS_TO_PRESERVE } from './config';
+import { validateRoutingConfig } from './routingConfigValidation';
 import { resolveProviderSlugs, type ProviderLookup } from './envelope';
 
 export function collectProviderSlugs(config: Record<string, any>): string[] {
@@ -31,9 +32,9 @@ export async function compileRoutingConfig(input: {
     input.config,
     input.providerLookup
   );
-  return {
-    config: convertKeysToCamelCase(resolved, CONFIG_KEYS_TO_PRESERVE),
-  };
+  const config = convertKeysToCamelCase(resolved, CONFIG_KEYS_TO_PRESERVE);
+  validateRoutingConfig(config);
+  return { config };
 }
 
 export function compileKey(input: {
