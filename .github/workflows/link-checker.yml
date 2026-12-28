@@ -11,27 +11,64 @@ on:
     - cron: '0 0 * * 0' # Run weekly on Sundays
   workflow_dispatch: # Allows manual triggering
 
+permissions:
+  contents: read
+  issues: write
+
 jobs:
   linkChecker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine Markdown files
+        id: changed
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            files=$(git diff --name-only --diff-filter=ACMR "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}" -- '*.md')
+          elif [[ "${{ github.event_name }}" == "push" && "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]]; then
+            files=$(git diff --name-only --diff-filter=ACMR "${{ github.event.before }}" "${{ github.sha }}" -- '*.md')
+          elif [[ "${{ github.event_name }}" == "schedule" ]]; then
+            files=$(git log --since='7 days ago' --diff-filter=ACMR --name-only --pretty=format: -- '*.md' | sed '/^$/d' | sort -u)
+          else
+            files=$(git ls-files '*.md')
+          fi
+
+          if [[ -z "$files" ]]; then
+            echo "No Markdown files to check."
+            echo "has_files=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "Markdown files to check:"
+          echo "$files"
+
+          echo "has_files=true" >> "$GITHUB_OUTPUT"
+          echo "files<<EOF" >> "$GITHUB_OUTPUT"
+          echo "$files" >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
 
       - name: Link Checker
+        if: steps.changed.outputs.has_files == 'true'
         uses: lycheeverse/lychee-action@v1.8.0
         with:
-          args: --verbose --no-progress './**/*.md'
+          args: --verbose --no-progress ${{ steps.changed.outputs.files }}
           fail: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Create Issue If Failed
-        if: failure()
-        uses: actions/github-script@v6
+        if: failure() && github.event_name != 'pull_request'
+        uses: actions/github-script@v7
         with:
           script: |
             const title = '🔗 Broken links found in documentation';
-            const body = 'The link checker found broken links in the documentation. Please check the [workflow run](${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}) for details.';
+            const runUrl = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
+            const body = `The link checker found broken links in the documentation. Please check the [workflow run](${runUrl}) for details.`;
 
             const existingIssues = await github.rest.issues.listForRepo({
               owner: context.repo.owner,
