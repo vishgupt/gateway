@@ -11,6 +11,7 @@ import {
 import { WorkspaceSyncer } from './syncer';
 import { getSharedConfigCache, SharedConfigCacheLike } from './sharedCache';
 import { getAuditContext, markAuditFailure } from '../audit/context';
+import { configureAuditDebug } from '../audit/debugCapture';
 
 function getEnv(c: Context, key: string): string | undefined {
   try {
@@ -186,6 +187,11 @@ export function createConfigResolver(options: ResolverOptions = {}) {
       });
       c.set('gatewaySettings', gatewaySettings);
       c.set('debugLog', Boolean(gatewaySettings.debug_log));
+      c.set('debugLogSampleRate', gatewaySettings.debug_log_sample_rate);
+      configureAuditDebug(c, {
+        debug_log: Boolean(gatewaySettings.debug_log),
+        debug_log_sample_rate: gatewaySettings.debug_log_sample_rate,
+      });
       const audit = getAuditContext(c);
       if (audit) {
         audit.workspaceId = workspaceId;

@@ -4,6 +4,10 @@ import { buildAuditEvent } from './eventBuilder';
 import { AuditEmitter, createAuditEmitter } from './emitter';
 import { recordObservedUsage } from './usageAccounting';
 import { tapSseUsage } from '../policyEnforcer/usage';
+import {
+  captureAuditDebugError,
+  captureAuditDebugStream,
+} from './debugCapture';
 
 let defaultEmitter: AuditEmitter = createAuditEmitter();
 
@@ -84,29 +88,20 @@ export function createAuditMiddleware(
       await next();
     } catch (err) {
       thrown = err;
-      const message =
-        err && typeof err === 'object' && 'message' in err
-          ? String((err as any).message)
-          : 'request_failed';
       markAuditFailure(
         c,
         'provider_error',
         state.errorCode ?? 'provider_error'
       );
       state.statusCode = 500;
-      if (state.debugEnabled) {
-        state.debug = {
-          ...(state.debug ?? {
-            sampled: true,
-            sample_rate: state.debugSampleRate,
-            redaction_version: state.debugRedactionVersion,
-            truncated: false,
-          }),
-          error_details: message,
-        };
-      }
+      captureAuditDebugError(c, err);
       emitOnce(c, emitter, now);
       throw thrown;
+    }
+
+    if (state.debugEnabled && !state.debug?.error_details) {
+      const handlerError = (c as any).error;
+      if (handlerError) captureAuditDebugError(c, handlerError);
     }
 
     if (!state.statusCode) {
@@ -148,20 +143,50 @@ export function createAuditMiddleware(
       let usageDone = Promise.resolve();
       let completed = false;
       let aborted = false;
+      const STREAM_DEBUG_BYTE_LIMIT = 256 * 1024;
+      let streamDebug = '';
+      let streamDebugBytes = 0;
+      let debugDecoder: TextDecoder | null = null;
+      let streamBody = res.body;
+      if (state.debugEnabled) {
+        debugDecoder = new TextDecoder();
+        const debugTap = new TransformStream<Uint8Array, Uint8Array>({
+          transform(chunk, controller) {
+            controller.enqueue(chunk);
+            if (streamDebugBytes < STREAM_DEBUG_BYTE_LIMIT) {
+              const remaining = STREAM_DEBUG_BYTE_LIMIT - streamDebugBytes;
+              const piece =
+                chunk.byteLength > remaining
+                  ? chunk.subarray(0, remaining)
+                  : chunk;
+              streamDebug += debugDecoder!.decode(piece, { stream: true });
+              streamDebugBytes += piece.byteLength;
+            }
+          },
+          flush() {
+            if (streamDebugBytes < STREAM_DEBUG_BYTE_LIMIT) {
+              streamDebug += debugDecoder!.decode();
+            }
+          },
+        });
+        streamBody = res.body.pipeThrough(debugTap);
+      }
       const tapped = tapSseUsage(
-        res.body,
+        streamBody,
         (usage) => {
           if (!recordUsage) return;
           usageDone = recordObservedUsage(c, usage, meta).catch(() => {});
         },
         () => {
           completed = true;
+          if (state.debugEnabled) captureAuditDebugStream(c, streamDebug);
           void usageDone.finally(() => emitOnce(c, emitter, now));
         }
       );
       const abortable = wrapStreamForAbort(tapped, () => {
         if (completed || aborted) return;
         aborted = true;
+        if (state.debugEnabled) captureAuditDebugStream(c, streamDebug);
         state.outcome = 'aborted';
         if (!state.statusCode) state.statusCode = 499;
         void usageDone.finally(() => emitOnce(c, emitter, now));

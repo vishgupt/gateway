@@ -34,6 +34,10 @@ import {
   markAuditProviderMeta,
   markAuditResponseMeta,
 } from '../middlewares/audit/context';
+import {
+  captureAuditDebug,
+  captureAuditDebugError,
+} from '../middlewares/audit/debugCapture';
 
 // Services
 import { CacheResponseObject, CacheService } from './services/cacheService';
@@ -326,6 +330,10 @@ export async function tryPost(
   markAuditResponseMeta(c, {
     stream: requestContext.isStreaming,
   });
+  captureAuditDebug(c, {
+    request_headers: requestHeaders,
+    request_body: requestBody,
+  });
   const hooksService = new HooksService(requestContext);
   const providerContext = new ProviderContext(requestContext.provider);
   const logsService = new LogsService(c);
@@ -394,6 +402,11 @@ export async function tryPost(
     providerContext,
     requestContext
   );
+  captureAuditDebug(c, {
+    transformed_request: requestContext.transformedRequestBody,
+    provider_request_headers: fetchOptions.headers as Record<string, string>,
+    provider_request_body: requestContext.transformedRequestBody,
+  });
 
   // Cache Handler
   const cacheService = new CacheService(c, hooksService);
@@ -850,6 +863,7 @@ export async function tryTargetsRecursively(
           error.cause,
           error.stack
         );
+        captureAuditDebugError(c, error);
         const errorMessage =
           error instanceof GatewayError
             ? error.message
@@ -1301,6 +1315,10 @@ export async function recursiveAfterRequestHookHandler(
     areSyncHooksAvailable,
     hookSpanId
   );
+  captureAuditDebug(c, {
+    provider_response_body: originalResponseJson,
+    mapped_response_body: mappedResponseJson,
+  });
 
   const arhResponse = await afterRequestHookHandler(
     c,

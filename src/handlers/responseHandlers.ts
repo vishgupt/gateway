@@ -19,6 +19,7 @@ import { env } from 'hono/adapter';
 import { OpenAIModelResponseJSONToStreamGenerator } from '../providers/open-ai-base/createModelResponse';
 import { anthropicMessagesJsonToStreamGenerator } from '../providers/anthropic-base/utils/streamGenerator';
 import { endpointStrings } from '../providers/types';
+import { captureAuditDebug } from '../middlewares/audit/debugCapture';
 
 /**
  * Handles various types of responses based on the specified parameters
@@ -252,6 +253,7 @@ export async function afterRequestHookHandler(
 
     const span = hooksManager.getSpan(hookSpanId) as HookSpan;
     const hooksResult = span.getHooksResult();
+    captureAuditDebug(c, { hook_results: hooksResult });
 
     const failedBeforeRequestHooks =
       hooksResult.beforeRequestHooksResult.filter((h) => !h.verdict);
