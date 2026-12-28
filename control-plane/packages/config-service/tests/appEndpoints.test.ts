@@ -26,9 +26,7 @@ describe('config service endpoints', () => {
       token,
     });
     const res = await app.request('/internal/deployments', {
-      method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: '{}',
     });
     expect(res.status).toBe(401);
   });
@@ -39,9 +37,7 @@ describe('config service endpoints', () => {
     };
     const app = createConfigServiceApp({ pool, token });
     const res = await app.request('/internal/deployments', {
-      method: 'POST',
       headers,
-      body: JSON.stringify({ workspaceIds: ['ws-1'] }),
     });
     expect(res.status).toBe(200);
     expect(((await res.json()) as any).data).toEqual({ 'ws-1': 4 });

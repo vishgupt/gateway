@@ -83,9 +83,7 @@ describe('config sync end-to-end', () => {
     expect((await deployWorkspace({ pool }, wsId)).ok).toBe(true);
 
     const rel = await app.request('/internal/deployments', {
-      method: 'POST',
       headers: authHeaders,
-      body: JSON.stringify({ workspaceIds: [wsId] }),
     });
     const relData = ((await rel.json()) as any).data;
     expect(relData[wsId]).toBe(2);

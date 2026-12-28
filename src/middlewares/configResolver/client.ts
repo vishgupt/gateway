@@ -19,10 +19,6 @@ export interface SyncReportPayload {
 
 export interface ConfigSyncClient {
   fetchActiveDeployments(ctx: SyncContext): Promise<Record<string, number>>;
-  fetchDeployments(
-    ctx: SyncContext,
-    workspaceIds: string[]
-  ): Promise<Record<string, number>>;
   fetchDeployment(
     ctx: SyncContext,
     workspaceId: string,
@@ -45,19 +41,6 @@ export const httpConfigSyncClient: ConfigSyncClient = {
       { headers: headers(ctx) }
     );
     if (!res.ok) throw new Error('active_deployments_failed');
-    const body: any = await res.json();
-    return body.data ?? {};
-  },
-  async fetchDeployments(ctx, workspaceIds) {
-    const res = await fetch(
-      `${ctx.baseUrl.replace(/\/$/, '')}/internal/deployments`,
-      {
-        method: 'POST',
-        headers: headers(ctx),
-        body: JSON.stringify({ workspaceIds }),
-      }
-    );
-    if (!res.ok) throw new Error('deployments_failed');
     const body: any = await res.json();
     return body.data ?? {};
   },

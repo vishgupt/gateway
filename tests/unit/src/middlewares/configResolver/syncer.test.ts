@@ -10,7 +10,6 @@ import {
 function makeClient(overrides: any = {}) {
   return {
     fetchActiveDeployments: jest.fn(),
-    fetchDeployments: jest.fn(),
     fetchDeployment: jest.fn(),
     reportSync: jest.fn().mockResolvedValue(undefined),
     ...overrides,
@@ -61,24 +60,6 @@ describe('WorkspaceSyncer', () => {
     await expect(syncer.applyDeployment('ws-1', 2, ctx)).rejects.toThrow(
       'down'
     );
-    expect(syncer.getSnapshot('ws-1')?.version).toBe(1);
-  });
-
-  it('polls targeted version with ensureFresh', async () => {
-    let now = 0;
-    const client = makeClient();
-    const syncer = new WorkspaceSyncer({
-      client,
-      store: createDeploymentStore(),
-      pollIntervalMs: 100,
-      now: () => now,
-      sharedCache: null,
-    });
-    await applySeed(syncer, client, 'ws-1', 1, bundle('ws-1'));
-    now = 500;
-    client.fetchDeployments.mockResolvedValueOnce({ 'ws-1': 1 });
-    await syncer.ensureFresh('ws-1', ctx);
-    expect(client.fetchDeployments).toHaveBeenCalledWith(ctx, ['ws-1']);
     expect(syncer.getSnapshot('ws-1')?.version).toBe(1);
   });
 

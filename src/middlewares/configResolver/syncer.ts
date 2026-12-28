@@ -379,30 +379,6 @@ export class WorkspaceSyncer {
     }
   }
 
-  async ensureFresh(workspaceId: string, ctx: SyncContext): Promise<void> {
-    const snapshot = this.snapshots.get(workspaceId);
-    if (!snapshot) return;
-    if (this.now() - snapshot.lastCheckedAt < this.opts.pollIntervalMs) return;
-    try {
-      const versions = await this.opts.client.fetchDeployments(ctx, [
-        workspaceId,
-      ]);
-      const remote = versions[workspaceId] as number | undefined;
-      if (remote === undefined || remote === null) {
-        await this.evictWorkspace(workspaceId);
-        return;
-      }
-      if (remote > snapshot.version) {
-        await this.applyDeployment(workspaceId, remote, ctx);
-      } else {
-        snapshot.lastCheckedAt = this.now();
-      }
-    } catch {
-      // keep last-known-good snapshot; retry next tick
-      snapshot.lastCheckedAt = this.now();
-    }
-  }
-
   async pollDue(ctx: SyncContext): Promise<void> {
     let leaderToken: string | null = null;
     let canWriteShared = false;

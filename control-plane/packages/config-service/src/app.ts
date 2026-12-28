@@ -30,22 +30,6 @@ export function createConfigServiceApp(deps: ConfigServiceDeps): Hono {
     return c.json({ data });
   });
 
-  app.post('/internal/deployments', async (c) => {
-    if (!authorized(c)) return c.json({ error: 'unauthorized' }, 401);
-    const body = (await c.req.json().catch(() => ({}))) as any;
-    const ids: string[] = body.workspaceIds ?? [];
-    const res = await deps.pool.query(
-      `SELECT w.id, COALESCE(d.version, 0) AS version
-       FROM workspaces w
-       LEFT JOIN workspace_deployments d ON d.id = w.active_deployment_id
-       WHERE w.id = ANY($1::uuid[])`,
-      [ids]
-    );
-    const data: Record<string, number> = {};
-    for (const row of res.rows) data[row.id] = Number(row.version);
-    return c.json({ data });
-  });
-
   app.get('/internal/deployments/:ws/:version', async (c) => {
     if (!authorized(c)) return c.json({ error: 'unauthorized' }, 401);
     const ws = c.req.param('ws');

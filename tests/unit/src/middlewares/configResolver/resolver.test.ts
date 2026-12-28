@@ -14,7 +14,6 @@ import {
 jest.mock('../../../../../src/middlewares/configResolver/client', () => ({
   httpConfigSyncClient: {
     fetchActiveDeployments: jest.fn(),
-    fetchDeployments: jest.fn(),
     fetchDeployment: jest.fn(),
     reportSync: jest.fn().mockResolvedValue(undefined),
   },
@@ -22,7 +21,6 @@ jest.mock('../../../../../src/middlewares/configResolver/client', () => ({
 
 const mockedClient = httpConfigSyncClient as unknown as {
   fetchActiveDeployments: jest.Mock;
-  fetchDeployments: jest.Mock;
   fetchDeployment: jest.Mock;
   reportSync: jest.Mock;
 };
