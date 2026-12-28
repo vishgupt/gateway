@@ -1,4 +1,5 @@
 import type { AuditEvent } from './types';
+import { createRotatingFileWriter } from './fileWriter';
 
 export interface EmitterMetrics {
   enqueued: number;
@@ -336,4 +337,24 @@ export function createAuditEmitter(
       return { ...metrics, queueDepth: queue.length };
     },
   };
+}
+
+function envPositiveInt(value: string | undefined, fallback: number): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
+}
+
+export function createDefaultAuditEmitter(
+  options: AuditEmitterOptions = {},
+  env: Record<string, string | undefined> = (globalThis as any)?.process?.env ??
+    {}
+): AuditEmitter {
+  const filePath = env.AUDIT_LOG_FILE?.trim();
+  if (!filePath) return createAuditEmitter(options);
+  const write = createRotatingFileWriter({
+    filePath,
+    maxBytes: envPositiveInt(env.AUDIT_LOG_MAX_BYTES, 104857600),
+    maxFiles: envPositiveInt(env.AUDIT_LOG_MAX_FILES, 3),
+  });
+  return createAuditEmitter({ ...options, write });
 }

@@ -2,7 +2,11 @@ import { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { createAuditState, markAuditFailure } from './context';
 import { buildAuditEvent } from './eventBuilder';
-import { AuditEmitter, EmitterMetrics, createAuditEmitter } from './emitter';
+import {
+  AuditEmitter,
+  EmitterMetrics,
+  createDefaultAuditEmitter,
+} from './emitter';
 import { recordObservedUsage } from './usageAccounting';
 import { tapSseUsage } from '../policyEnforcer/usage';
 import {
@@ -38,7 +42,7 @@ function reportEmitterDrop(
   } catch {}
 }
 
-let defaultEmitter: AuditEmitter = createAuditEmitter({
+let defaultEmitter: AuditEmitter = createDefaultAuditEmitter({
   onDrop: reportEmitterDrop,
 });
 
