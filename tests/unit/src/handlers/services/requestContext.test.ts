@@ -369,28 +369,11 @@ describe('RequestContext', () => {
   });
 
   describe('metadata getter', () => {
-    it('should parse JSON metadata from headers', () => {
-      expect(requestContext.metadata).toEqual({ userId: 'user123' });
+    it('ignores legacy x-portkey-metadata headers', () => {
+      expect(requestContext.metadata).toEqual({});
     });
 
-    it('should return empty object for invalid JSON', () => {
-      const headers = {
-        [HEADER_KEYS.METADATA]: '{invalid json}',
-      };
-      const context = new RequestContext(
-        mockContext,
-        mockProviderOption,
-        'chatComplete' as endpointStrings,
-        headers,
-        {},
-        'POST',
-        0
-      );
-
-      expect(context.metadata).toEqual({});
-    });
-
-    it('should return empty object when no metadata header', () => {
+    it('returns empty object when no metadata header', () => {
       const context = new RequestContext(
         mockContext,
         mockProviderOption,

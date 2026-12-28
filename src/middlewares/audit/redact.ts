@@ -11,6 +11,7 @@ const DENIED_HEADERS = new Set([
   'api-key',
   'x-goog-api-key',
   'x-portkey-config',
+  'x-portkey-metadata',
   'x-portkey-oracle-private-key',
   'x-portkey-oracle-key-passphrase',
   'x-portkey-aws-access-key-id',

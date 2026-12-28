@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-27
 **Status:** Approved (awaiting implementation plan)
-**Scope:** Remove the standalone/header-based data-plane configuration contract. All routing, provider credentials, host/timeout/cache/retry/guardrail settings come from control-plane deployment bundles. Apply the contract to all `/v1/*` endpoints. Keep only minimal request-control headers needed for authentication, tracing, runtime metadata, and configured forwarded header values.
+**Scope:** Remove the standalone/header-based data-plane configuration contract. All routing, provider credentials, host/timeout/cache/retry/guardrail settings come from control-plane deployment bundles. Apply the contract to all `/v1/*` endpoints. Keep only minimal request-control headers needed for authentication, tracing, and configured forwarded header values.
 
 **Builds on:** `2026-12-27-unified-api-logging-design.md`, `2026-12-27-unified-api-logging-sidecar-design.md`, `2026-12-24-config-sync-design.md`.
 
@@ -12,8 +12,8 @@
 - **Authentication:** `x-portkey-api-key` is the only data-plane API authentication header. Missing key → `401 missing_api_key`; invalid/revoked/expired key → `401 invalid_api_key`; config unavailable → `503 config_unavailable`.
 - **No standalone fallback:** delete inline `x-portkey-config` parsing and all request-header provider/config fallback paths (@ `constructConfigFromRequestHeaders`, `getRequestConfig` fallback).
 - **Removed headers are ignored silently:** legacy config/provider/credential/control headers do not affect configuration and do not produce an unsupported-header error (including `x-portkey-config`; it no longer returns `400 config_header_not_supported`).
-- **Allowed client headers:** `x-portkey-api-key`, `x-portkey-metadata`, `x-portkey-trace-id`, `x-request-id`, `content-type`, and actual forwarded header names listed in control-plane target `forwardHeaders`.
-- **Metadata remains a request input:** `x-portkey-metadata` is runtime request context for conditional routing and hook/guardrail contexts; it is not provider or routing configuration and is not forwarded to providers by default.
+- **Allowed client headers:** `x-portkey-api-key`, `x-portkey-trace-id`, `x-request-id`, `content-type`, and actual forwarded header names listed in control-plane target `forwardHeaders`.
+- **No client metadata header:** `x-portkey-metadata` is removed and ignored. Conditional routing and hook/guardrail metadata must not be driven by client-supplied metadata; hook context metadata is empty/server-derived until a trusted context mechanism is added.
 - **Forward headers:** `x-portkey-forward-headers` is removed. Control-plane target config defines the `forwardHeaders` allowlist; the gateway copies incoming values only for those names.
 - **Provider credentials/config:** provider API keys, AWS/Azure/Vertex/Oracle/Anthropic/OpenAI/etc. fields, custom hosts, timeout, strict compliance, cache, retry, hooks, and guardrails come from control-plane routing/provider/gateway configuration compiled into the signed deployment bundle.
 - **All `/v1/*` routes:** chat/completions/embeddings/messages/images/audio/files/batches/fine-tunes/responses/models/proxy/realtime use the same control-plane-only resolution path.
@@ -25,7 +25,7 @@
 ## Non-goals
 
 - Removing control-plane admin APIs or changing control-plane authentication.
-- Replacing `x-portkey-metadata` with a control-plane-only field; it remains per-request runtime context.
+- Providing client-controlled runtime metadata; `x-portkey-metadata` is intentionally removed.
 - Adding a new config file/env-based standalone runtime mode.
 - Changing policy/audit/debug/usage behavior except for header/config resolution.
 - Supporting `Authorization: Bearer` or provider API-key headers as data-plane auth.
@@ -37,7 +37,6 @@
 
 ```text
 x-portkey-api-key       required data-plane API key
-x-portkey-metadata      optional JSON object runtime metadata
 x-portkey-trace-id      optional trace ID
 x-request-id            optional request ID
 content-type            standard request content type
@@ -48,6 +47,7 @@ content-type            standard request content type
 
 ```text
 x-portkey-config
+x-portkey-metadata
 x-portkey-provider
 x-portkey-forward-headers
 x-portkey-custom-host
@@ -200,7 +200,7 @@ Only names in the configured allowlist are copied. Provider credentials/auth hea
   - `strictOpenAiCompliance`
   - `cacheConfig`
   - `retryConfig`
-- Keep `metadata` parsed from `x-portkey-metadata`.
+- Remove `x-portkey-metadata` parsing; hook/request metadata is empty/server-derived.
 - Keep trace ID from `x-portkey-trace-id`.
 - Remove header fallbacks for custom host/timeout/strict compliance/forward headers/cache refresh.
 
@@ -253,8 +253,8 @@ Provider transforms that need credentials/config receive the resolved `providerO
   - customHost/requestTimeout/strictOpenAiCompliance/cache/retry/guardrails/provider credentials from resolved target work;
   - gateway timeout/cache caps still apply.
 - Metadata:
-  - `x-portkey-metadata` still drives conditional routing and hook/guardrail metadata;
-  - malformed JSON remains `{}`.
+  - `x-portkey-metadata` is ignored and cannot drive conditional routing or hook/guardrail metadata;
+  - hook context metadata is empty/server-derived.
 - Provider custom handlers use resolved provider options, not request headers.
 - Update all tests constructing standalone config/header fixtures (`requestContext`, request builder, resolver standalone inline test, integration helpers) to resolved-config fixtures; delete obsolete standalone assertions.
 
@@ -273,8 +273,7 @@ Provider transforms that need credentials/config receive the resolved `providerO
   - valid key resolves provider config;
   - configured forward headers appear in provider request;
   - removed headers have no effect;
-  - guardrail metadata works;
-  - audit/policy/cache/debug behavior unchanged.
+    - audit/policy/cache/debug behavior unchanged.
 - Existing Compose stack uses config-service; data-plane startup validation passes with current env.
 
 ### Documentation
@@ -285,5 +284,5 @@ Update README/CLAUDE and query/header docs to describe:
 - allowed request headers;
 - removal/ignore semantics for legacy headers;
 - forwardHeaders configured in control plane;
-- metadata/tracing headers;
+- tracing headers;
 - no standalone mode.

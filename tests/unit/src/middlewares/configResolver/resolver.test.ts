@@ -145,6 +145,7 @@ describe('configResolver (shared Redis directory protocol)', () => {
       headers: {
         'x-portkey-api-key': 'pk_test',
         'x-portkey-config': JSON.stringify({ provider: 'anthropic' }),
+        'x-portkey-metadata': JSON.stringify({ customer_tier: 'enterprise' }),
         'x-portkey-provider': 'anthropic',
         'x-portkey-custom-host': 'https://evil.example.com',
         'x-portkey-forward-headers': 'authorization',

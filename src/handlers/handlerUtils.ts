@@ -774,12 +774,7 @@ export async function tryTargetsRecursively(
       break;
 
     case StrategyModes.CONDITIONAL: {
-      let metadata: Record<string, string>;
-      try {
-        metadata = JSON.parse(requestHeaders[HEADER_KEYS.METADATA]);
-      } catch (err) {
-        metadata = {};
-      }
+      const metadata: Record<string, string> = {};
 
       let params =
         request instanceof FormData ||

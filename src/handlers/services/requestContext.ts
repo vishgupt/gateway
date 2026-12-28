@@ -101,11 +101,7 @@ export class RequestContext {
   }
 
   get metadata(): Record<string, string> {
-    try {
-      return JSON.parse(this.requestHeaders[HEADER_KEYS.METADATA] ?? '{}');
-    } catch (error) {
-      return {};
-    }
+    return {};
   }
 
   get forwardHeaders(): string[] {
