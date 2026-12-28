@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - '**/*.md' # Only run when markdown files change
+      - '.github/workflows/link-checker.yml'
   pull_request:
     branches:
       - main
