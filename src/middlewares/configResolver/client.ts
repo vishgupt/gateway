@@ -1,5 +1,7 @@
 import type { SignedDeployment } from './protocol';
 
+const SYNC_REPORT_TIMEOUT_MS = 1000;
+
 export interface SyncContext {
   baseUrl: string;
   token?: string;
@@ -54,14 +56,24 @@ export const httpConfigSyncClient: ConfigSyncClient = {
     return body.data ?? null;
   },
   async reportSync(ctx, payload) {
-    const res = await fetch(
-      `${ctx.baseUrl.replace(/\/$/, '')}/internal/sync/report`,
-      {
-        method: 'POST',
-        headers: headers(ctx),
-        body: JSON.stringify(payload),
-      }
+    const controller = new AbortController();
+    const timeout = setTimeout(
+      () => controller.abort(),
+      SYNC_REPORT_TIMEOUT_MS
     );
-    if (!res.ok) throw new Error('sync_report_failed');
+    try {
+      const res = await fetch(
+        `${ctx.baseUrl.replace(/\/$/, '')}/internal/sync/report`,
+        {
+          method: 'POST',
+          headers: headers(ctx),
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        }
+      );
+      if (!res.ok) throw new Error('sync_report_failed');
+    } finally {
+      clearTimeout(timeout);
+    }
   },
 };

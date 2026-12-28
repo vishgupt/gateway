@@ -454,4 +454,22 @@ describe('WorkspaceSyncer', () => {
     expect(syncer.getSnapshot('ws-fail')?.version).toBe(1);
     expect(await shared.getDirectoryReadiness()).toBeNull();
   });
+
+  it('does not block deployment apply on a slow sync report', async () => {
+    const client = makeClient();
+    client.reportSync.mockImplementation(() => new Promise(() => {}));
+    const syncer = new WorkspaceSyncer({
+      client,
+      store: createDeploymentStore(),
+      pollIntervalMs: 1000,
+      sharedCache: null,
+    });
+    client.fetchDeployment.mockResolvedValueOnce(
+      signedTestDeployment('ws-report', 1, bundle('ws-report'))
+    );
+    await expect(syncer.applyDeployment('ws-report', 1, ctx)).resolves.toBe(
+      true
+    );
+    expect(syncer.getSnapshot('ws-report')?.version).toBe(1);
+  });
 });

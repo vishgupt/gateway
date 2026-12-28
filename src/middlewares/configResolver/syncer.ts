@@ -96,7 +96,7 @@ export class WorkspaceSyncer {
     return result.manifestSha256;
   }
 
-  private async reportSync(
+  private reportSync(
     ctx: SyncContext | undefined,
     report: {
       workspaceId: string;
@@ -105,14 +105,17 @@ export class WorkspaceSyncer {
       status: 'applied' | 'failed';
       error?: string | null;
     }
-  ) {
+  ): void {
     if (!ctx || typeof this.opts.client.reportSync !== 'function') return;
     try {
-      await this.opts.client.reportSync(ctx, {
+      const pending = this.opts.client.reportSync(ctx, {
         instanceId: this.instanceId,
         protocolVersion: PROTOCOL_VERSION,
         reports: [report],
       });
+      if (pending && typeof (pending as any).catch === 'function') {
+        void (pending as Promise<void>).catch(() => {});
+      }
     } catch {
       // best effort; never block serving or config apply
     }
@@ -205,7 +208,7 @@ export class WorkspaceSyncer {
     if (shared.write && !sharedOk) {
       throw new Error('shared_directory_write_failed');
     }
-    await this.reportSync(ctx, {
+    this.reportSync(ctx, {
       workspaceId,
       version,
       manifestSha256,
@@ -345,7 +348,7 @@ export class WorkspaceSyncer {
       );
       return true;
     } catch (err: any) {
-      await this.reportSync(ctx, {
+      this.reportSync(ctx, {
         workspaceId,
         version,
         status: 'failed',
