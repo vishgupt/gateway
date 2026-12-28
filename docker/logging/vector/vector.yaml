@@ -1,0 +1,68 @@
+data_dir: /var/lib/vector
+
+sources:
+  data_plane_logs:
+    type: docker_logs
+    include_labels:
+      com.docker.compose.service: data-plane
+
+transforms:
+  parse_event:
+    type: remap
+    inputs: [data_plane_logs]
+    source: |
+      parsed, err = parse_json(.message)
+      if err != null { abort }
+      if !is_object(parsed) { abort }
+      . = parsed
+
+  audit_events:
+    type: filter
+    inputs: [parse_event]
+    condition: '.event_type == "api_request"'
+
+  audit_projection:
+    type: remap
+    inputs: [audit_events]
+    source: |
+      del(.debug)
+
+  debug_events:
+    type: filter
+    inputs: [parse_event]
+    condition: '.event_type == "api_request" && exists(.debug)'
+
+  debug_projection:
+    type: remap
+    inputs: [debug_events]
+    source: |
+      .request_headers = .debug.request_headers ?? null
+      .request_body = .debug.request_body ?? null
+      .transformed_request = .debug.transformed_request ?? null
+      .provider_request_headers = .debug.provider_request_headers ?? null
+      .provider_request_body = .debug.provider_request_body ?? null
+      .provider_response_body = .debug.provider_response_body ?? null
+      .mapped_response_body = .debug.mapped_response_body ?? null
+      .hook_results = .debug.hook_results ?? null
+      .error_details = .debug.error_details ?? null
+      .truncated = .debug.truncated ?? false
+      del(.debug)
+
+sinks:
+  audit_kafka:
+    type: kafka
+    inputs: [audit_projection]
+    bootstrap_servers: kafka:9092
+    topic: gateway.api.audit
+    encoding:
+      codec: json
+    healthcheck:
+      enabled: true
+
+  debug_kafka:
+    type: kafka
+    inputs: [debug_projection]
+    bootstrap_servers: kafka:9092
+    topic: gateway.api.debug
+    encoding:
+      codec: json
