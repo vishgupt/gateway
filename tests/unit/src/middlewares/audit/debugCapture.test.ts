@@ -61,6 +61,22 @@ describe('audit debug capture', () => {
     ).toBe(200);
   });
 
+  it('does nothing when debug_log is omitted', async () => {
+    const app = new Hono();
+    app.use('*', async (c, next) => {
+      createAuditState(c, () => 1000);
+      configureAuditDebug(c, {});
+      await next();
+      expect(getAuditContext(c)?.debug).toBeUndefined();
+      expect(getAuditContext(c)?.debugEnabled).toBe(false);
+    });
+    app.get('/v1/test', (c) => {
+      captureAuditDebug(c, { request_body: { secret: 'x' } });
+      return c.text('ok');
+    });
+    expect((await app.request('/v1/test')).status).toBe(200);
+  });
+
   it('defaults omitted sample rate to 1 when debug is enabled', async () => {
     const app = new Hono();
     app.use('*', async (c, next) => {
@@ -71,6 +87,24 @@ describe('audit debug capture', () => {
       expect(state.debugEnabled).toBe(true);
       expect(state.debugSampleRate).toBe(1);
       expect(state.debug?.sampled).toBe(true);
+      expect(state.debug?.sample_rate).toBe(1);
+    });
+    app.get('/v1/test', (c) => {
+      captureAuditDebug(c, { request_body: { ok: true } });
+      return c.text('ok');
+    });
+    expect((await app.request('/v1/test')).status).toBe(200);
+  });
+
+  it('clamps out-of-range sample rates in effective metadata', async () => {
+    const app = new Hono();
+    app.use('*', async (c, next) => {
+      createAuditState(c, () => 1000);
+      configureAuditDebug(c, { debug_log: true, debug_log_sample_rate: 2 });
+      await next();
+      const state = getAuditContext(c)!;
+      expect(state.debugEnabled).toBe(true);
+      expect(state.debugSampleRate).toBe(1);
       expect(state.debug?.sample_rate).toBe(1);
     });
     app.get('/v1/test', (c) => {
@@ -128,6 +162,33 @@ describe('audit debug capture', () => {
     });
     app.get('/v1/test', (c) => {
       captureAuditDebug(c, { request_body: { big } });
+      return c.text('ok');
+    });
+    expect((await app.request('/v1/test')).status).toBe(200);
+  });
+
+  it('bounds the aggregate debug payload to 256 KB across multiple fields', async () => {
+    const app = new Hono();
+    const big = 'y'.repeat(300 * 1024);
+    app.use('*', async (c, next) => {
+      createAuditState(c, () => 1000);
+      configureAuditDebug(c, { debug_log: true, debug_log_sample_rate: 1 });
+      await next();
+      const debug = getAuditContext(c)!.debug!;
+      expect(debug.truncated).toBe(true);
+      expect(Buffer.byteLength(JSON.stringify(debug))).toBeLessThanOrEqual(
+        256 * 1024
+      );
+    });
+    app.get('/v1/test', (c) => {
+      captureAuditDebug(c, {
+        request_body: { big },
+        provider_request_body: { big },
+        provider_response_body: { big },
+        mapped_response_body: { big },
+        hook_results: { big },
+        error_details: { big },
+      });
       return c.text('ok');
     });
     expect((await app.request('/v1/test')).status).toBe(200);
@@ -224,5 +285,52 @@ describe('audit middleware debug capture', () => {
     expect(events).toHaveLength(1);
     const details = JSON.parse(events[0].debug!.error_details!);
     expect(details.message).toBe('boom');
+  });
+});
+
+describe('audit middleware debug bounds', () => {
+  it('bounds oversized stream debug payloads and marks them truncated', async () => {
+    const events: AuditEvent[] = [];
+    const emitter = {
+      emit: (event: AuditEvent) => events.push(event),
+      flush: async () => {},
+      close: async () => {},
+      getMetrics: () => ({
+        enqueued: 0,
+        written: 0,
+        droppedDebug: 0,
+        droppedAudit: 0,
+        serializationErrors: 0,
+        queueDepth: 0,
+      }),
+    };
+    const app = new Hono();
+    app.use('/v1/*', createAuditMiddleware({ emitter }));
+    app.post('/v1/stream', (c) => {
+      configureAuditDebug(c, { debug_log: true, debug_log_sample_rate: 1 });
+      const encoder = new TextEncoder();
+      const payload = 'z'.repeat(300 * 1024);
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
+          controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+          controller.close();
+        },
+      });
+      return new Response(body, {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    });
+    const res = await app.request('/v1/stream', { method: 'POST' });
+    await res.text();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(events).toHaveLength(1);
+    const debug = events[0].debug!;
+    expect(debug.truncated).toBe(true);
+    expect(debug.provider_response_body).toContain('"truncated":true');
+    expect(Buffer.byteLength(JSON.stringify(debug))).toBeLessThanOrEqual(
+      256 * 1024
+    );
   });
 });

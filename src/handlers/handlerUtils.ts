@@ -403,7 +403,6 @@ export async function tryPost(
     requestContext
   );
   captureAuditDebug(c, {
-    transformed_request: requestContext.transformedRequestBody,
     provider_request_headers: fetchOptions.headers as Record<string, string>,
     provider_request_body: requestContext.transformedRequestBody,
   });

@@ -18,6 +18,11 @@ export interface DebugCapturePatch {
 
 const MAX_DEBUG_BYTES = 256 * 1024;
 
+function clampSampleRate(rate: number): number {
+  if (!Number.isFinite(rate)) return 0;
+  return Math.min(1, Math.max(0, rate));
+}
+
 export function configureAuditDebug(
   c: Context,
   settings: { debug_log?: boolean; debug_log_sample_rate?: number }
@@ -30,7 +35,7 @@ export function configureAuditDebug(
       ? enabled
         ? 1
         : 0
-      : settings.debug_log_sample_rate;
+      : clampSampleRate(settings.debug_log_sample_rate);
   state.debugSampleRate = rate;
   state.debugEnabled = shouldSampleDebug(state.requestId, rate, enabled);
 }
@@ -49,6 +54,54 @@ function ensureDebug(
   return state.debug;
 }
 
+function serializeFullField(value: unknown, headers: boolean): string {
+  const prepared = headers
+    ? redactHeaders(value as Record<string, string | undefined>)
+    : value;
+  return serializeDebugValue(prepared, Number.POSITIVE_INFINITY).value;
+}
+
+function fieldKeyOverhead(key: string): number {
+  return 1 + Buffer.byteLength(JSON.stringify(key)) + 1;
+}
+
+function fieldContributionBytes(key: string, value: string): number {
+  return fieldKeyOverhead(key) + Buffer.byteLength(JSON.stringify(value));
+}
+
+function basePayloadBytesWithoutField(
+  debug: AuditDebugPayload,
+  key: keyof AuditDebugPayload,
+  truncated: boolean
+): number {
+  const clone: Record<string, unknown> = { ...debug, truncated };
+  delete clone[key];
+  return Buffer.byteLength(JSON.stringify(clone));
+}
+
+function buildTruncatedFieldValue(
+  key: string,
+  fullValue: string,
+  remainingContribution: number
+): string | undefined {
+  const maxEscapedValueBytes = remainingContribution - fieldKeyOverhead(key);
+  if (maxEscapedValueBytes <= 0) return undefined;
+  const wrap = (preview: string) =>
+    JSON.stringify({ truncated: true, preview });
+  const fits = (candidate: string) =>
+    Buffer.byteLength(JSON.stringify(candidate)) <= maxEscapedValueBytes;
+  if (!fits(wrap(''))) return undefined;
+
+  let low = 0;
+  let high = fullValue.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (fits(wrap(fullValue.slice(0, mid)))) low = mid;
+    else high = mid - 1;
+  }
+  return wrap(fullValue.slice(0, low));
+}
+
 function setField(
   debug: AuditDebugPayload,
   key: keyof Omit<
@@ -59,14 +112,27 @@ function setField(
   headers = false
 ): void {
   if (value === undefined) return;
-  const serialized = headers
-    ? serializeDebugValue(
-        redactHeaders(value as Record<string, string | undefined>),
-        MAX_DEBUG_BYTES
-      )
-    : serializeDebugValue(value, MAX_DEBUG_BYTES);
-  debug[key] = serialized.value;
-  if (serialized.truncated) debug.truncated = true;
+  const fullValue = serializeFullField(value, headers);
+  const baseBytes = basePayloadBytesWithoutField(debug, key, debug.truncated);
+  const remaining = MAX_DEBUG_BYTES - baseBytes;
+  if (fieldContributionBytes(key, fullValue) <= remaining) {
+    debug[key] = fullValue;
+    return;
+  }
+
+  debug.truncated = true;
+  const truncatedBaseBytes = basePayloadBytesWithoutField(debug, key, true);
+  const truncatedRemaining = MAX_DEBUG_BYTES - truncatedBaseBytes;
+  const truncatedValue = buildTruncatedFieldValue(
+    key,
+    fullValue,
+    truncatedRemaining
+  );
+  if (truncatedValue === undefined) {
+    delete debug[key];
+    return;
+  }
+  debug[key] = truncatedValue;
 }
 
 export function captureAuditDebug(c: Context, patch: DebugCapturePatch): void {
