@@ -15,7 +15,6 @@ CREATE TABLE workspaces (
   gateway_settings JSONB NOT NULL DEFAULT '{}'::jsonb,
   draft_revision BIGINT NOT NULL DEFAULT 1,
   active_deployment_id UUID,
-  desired_deployment_id UUID,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -80,7 +79,8 @@ CREATE TABLE workspace_deployments (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   version BIGINT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'pending',
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'created', 'failed')),
   draft_revision BIGINT NOT NULL DEFAULT 0,
   org_draft_revision BIGINT NOT NULL DEFAULT 1,
   global_draft_revision BIGINT NOT NULL DEFAULT 1,
@@ -102,9 +102,9 @@ CREATE TABLE workspace_deployments (
 CREATE INDEX workspace_deployments_workspace_idx
   ON workspace_deployments (workspace_id, version DESC);
 
-CREATE UNIQUE INDEX workspace_deployments_one_active_idx
+CREATE UNIQUE INDEX workspace_deployments_one_pending_idx
   ON workspace_deployments (workspace_id)
-  WHERE status = 'active';
+  WHERE status = 'pending';
 
 CREATE UNIQUE INDEX workspace_deployments_idempotency_idx
   ON workspace_deployments (workspace_id, idempotency_key)
@@ -115,10 +115,31 @@ ALTER TABLE workspaces
   FOREIGN KEY (active_deployment_id) REFERENCES workspace_deployments(id)
   ON DELETE SET NULL;
 
-ALTER TABLE workspaces
-  ADD CONSTRAINT fk_workspaces_desired_deployment
-  FOREIGN KEY (desired_deployment_id) REFERENCES workspace_deployments(id)
-  ON DELETE SET NULL;
+CREATE FUNCTION validate_workspace_active_deployment()
+RETURNS trigger AS $$
+DECLARE
+  deployment workspace_deployments%ROWTYPE;
+BEGIN
+  IF NEW.active_deployment_id IS NOT NULL THEN
+    SELECT * INTO deployment
+    FROM workspace_deployments
+    WHERE id = NEW.active_deployment_id;
+    IF NOT FOUND
+       OR deployment.workspace_id <> NEW.id
+       OR deployment.status <> 'created' THEN
+      RAISE EXCEPTION 'invalid_active_deployment'
+        USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER workspaces_validate_active_deployment
+  BEFORE UPDATE OF active_deployment_id ON workspaces
+  FOR EACH ROW
+  EXECUTE FUNCTION validate_workspace_active_deployment();
+
 
 CREATE TABLE active_api_keys (
   key_hash TEXT PRIMARY KEY,

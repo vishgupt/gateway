@@ -37,7 +37,8 @@ export interface Guardrail {
 export interface DeploymentSummary {
   id: string;
   version: number;
-  status: 'pending' | 'active' | 'superseded' | 'failed' | string;
+  status: 'pending' | 'created' | 'failed' | string;
+  isActive?: boolean;
   draftRevision: number;
   note: string | null;
   error: string | null;

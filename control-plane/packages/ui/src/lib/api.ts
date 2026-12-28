@@ -180,6 +180,12 @@ export const api = {
       note?: string;
       idempotencyKey?: string;
     }) => request<DeploymentSummary>('POST', '/v1/admin/deployments', input),
+    fail: (id: string, reason?: string) =>
+      request<DeploymentSummary>(
+        'POST',
+        `/v1/admin/deployments/${id}/fail`,
+        reason ? { reason } : {}
+      ),
   },
 
   apiKeys: {

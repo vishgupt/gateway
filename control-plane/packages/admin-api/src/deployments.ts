@@ -24,6 +24,7 @@ export interface DeploymentSummary {
   id: string;
   version: number;
   status: string;
+  isActive: boolean;
   draftRevision: number;
   orgDraftRevision: number;
   globalDraftRevision: number;
@@ -40,6 +41,7 @@ function toSummary(row: any): DeploymentSummary {
     id: row.id,
     version: Number(row.version),
     status: row.status,
+    isActive: Boolean(row.is_active),
     draftRevision: Number(row.draft_revision),
     orgDraftRevision: Number(row.org_draft_revision ?? 0),
     globalDraftRevision: Number(row.global_draft_revision ?? 0),
@@ -146,6 +148,7 @@ export async function listDeployments(
     `SELECT d.id, d.version, d.status, d.draft_revision,
             d.org_draft_revision, d.global_draft_revision, d.note, d.error,
             d.created_at, d.activated_at,
+            (d.id = w.active_deployment_id) AS is_active,
             (SELECT COUNT(*)::int FROM deployment_sync_acks a
              WHERE a.workspace_id = d.workspace_id AND a.version = d.version
                AND a.status = 'applied') AS applied_count,
@@ -153,6 +156,7 @@ export async function listDeployments(
              WHERE a.workspace_id = d.workspace_id AND a.version = d.version
                AND a.status = 'failed') AS failed_count
      FROM workspace_deployments d
+     JOIN workspaces w ON w.id = d.workspace_id
      WHERE d.workspace_id = $1
      ORDER BY d.version DESC`,
     [workspaceId]
@@ -177,6 +181,7 @@ export async function getDeploymentStatus(
             d.id, d.version, d.status, d.draft_revision,
             d.org_draft_revision, d.global_draft_revision, d.note, d.error,
             d.created_at, d.activated_at,
+            (d.id = w.active_deployment_id) AS is_active,
             (SELECT COUNT(*)::int FROM deployment_sync_acks a
              WHERE a.workspace_id = d.workspace_id AND a.version = d.version
                AND a.status = 'applied') AS applied_count,
@@ -279,13 +284,10 @@ function replayDeployment(row: any): ReplayResult {
   if (row.status === 'pending') {
     return { ok: true, deployment, inProgress: true };
   }
-  if (row.status === 'active') {
+  if (row.status === 'created') {
     return { ok: true, deployment, inProgress: false };
   }
-  if (row.status === 'superseded' && row.activated_at) {
-    return { ok: true, deployment, inProgress: false };
-  }
-  if (row.status === 'superseded') {
+  if (row.error === 'superseded_by_newer_deployment') {
     return {
       ok: false,
       status: 409,
@@ -330,6 +332,7 @@ async function createPendingDeployment(
       if (input.idempotencyKey) {
         const existingRes = await client.query(
           `SELECT d.*,
+                  (d.id = w.active_deployment_id) AS is_active,
                   (SELECT COUNT(*)::int FROM deployment_sync_acks a
                    WHERE a.workspace_id = d.workspace_id
                      AND a.version = d.version
@@ -339,6 +342,7 @@ async function createPendingDeployment(
                      AND a.version = d.version
                      AND a.status = 'failed') AS failed_count
            FROM workspace_deployments d
+           JOIN workspaces w ON w.id = d.workspace_id
            WHERE d.workspace_id = $1 AND d.idempotency_key = $2`,
           [workspaceId, input.idempotencyKey]
         );
@@ -371,6 +375,13 @@ async function createPendingDeployment(
           currentDraftRevision: draftRevision,
         };
       }
+      await client.query(
+        `UPDATE workspace_deployments
+         SET status = 'failed',
+             error = 'superseded_by_newer_deployment'
+         WHERE workspace_id = $1 AND status = 'pending'`,
+        [workspaceId]
+      );
       const snapshot = await buildSnapshot(client, workspaceId);
       if (!snapshot) {
         await client.query('ROLLBACK');
@@ -403,12 +414,6 @@ async function createPendingDeployment(
         ]
       );
       const deploymentId = depRes.rows[0].id;
-      await client.query(
-        `UPDATE workspaces
-         SET desired_deployment_id = $2, updated_at = now()
-         WHERE id = $1`,
-        [workspaceId, deploymentId]
-      );
       await client.query('COMMIT');
       return {
         ok: true,
@@ -438,6 +443,7 @@ async function activatePendingDeployment(
       ok: false;
       status: 404 | 409;
       error: string;
+      message?: string;
       currentDeploymentVersion?: number;
     }
 > {
@@ -446,7 +452,7 @@ async function activatePendingDeployment(
     try {
       await client.query('BEGIN');
       const wsRes = await client.query(
-        `SELECT id, active_deployment_id, desired_deployment_id
+        `SELECT id, active_deployment_id
          FROM workspaces
          WHERE id = $1
          FOR UPDATE`,
@@ -470,10 +476,30 @@ async function activatePendingDeployment(
       }
       if (
         ws.active_deployment_id === deploymentId &&
-        deployment.status === 'active'
+        deployment.status === 'created'
       ) {
         await client.query('COMMIT');
-        return { ok: true, row: deployment };
+        return { ok: true, row: { ...deployment, is_active: true } };
+      }
+      if (deployment.status !== 'pending') {
+        await client.query('COMMIT');
+        if (
+          deployment.status === 'failed' &&
+          deployment.error !== 'superseded_by_newer_deployment'
+        ) {
+          return {
+            ok: false,
+            status: 409,
+            error: 'deployment_failed',
+            message: deployment.error ?? 'deployment_failed',
+          };
+        }
+        return {
+          ok: false,
+          status: 409,
+          error: 'deployment_superseded',
+          ...(deployment.error ? { message: deployment.error } : {}),
+        };
       }
 
       let activeVersion = 0;
@@ -487,14 +513,10 @@ async function activatePendingDeployment(
           activeVersion = Number(activeRes.rows[0].version);
         }
       }
-
-      if (
-        ws.desired_deployment_id !== deploymentId ||
-        Number(deployment.version) <= activeVersion
-      ) {
+      if (Number(deployment.version) <= activeVersion) {
         await client.query(
           `UPDATE workspace_deployments
-           SET status = 'superseded',
+           SET status = 'failed',
                error = 'superseded_by_newer_deployment'
            WHERE id = $1 AND workspace_id = $2 AND status = 'pending'`,
           [deploymentId, workspaceId]
@@ -508,19 +530,21 @@ async function activatePendingDeployment(
         };
       }
 
-      await client.query(
-        `UPDATE workspace_deployments
-         SET status = 'superseded'
-         WHERE workspace_id = $1 AND status = 'active' AND id <> $2`,
-        [workspaceId, deploymentId]
-      );
       const updated = await client.query(
         `UPDATE workspace_deployments
-         SET status = 'active', activated_at = now(), error = NULL
-         WHERE id = $2 AND workspace_id = $1
+         SET status = 'created', activated_at = now(), error = NULL
+         WHERE id = $2 AND workspace_id = $1 AND status = 'pending'
          RETURNING *`,
         [workspaceId, deploymentId]
       );
+      if (!updated.rows[0]) {
+        await client.query('ROLLBACK');
+        return {
+          ok: false,
+          status: 409,
+          error: 'deployment_superseded',
+        };
+      }
       await client.query(
         `UPDATE workspaces
          SET active_deployment_id = $2, updated_at = now()
@@ -562,7 +586,72 @@ async function activatePendingDeployment(
         );
       }
       await client.query('COMMIT');
-      return { ok: true, row: updated.rows[0] };
+      return {
+        ok: true,
+        row: { ...updated.rows[0], is_active: true },
+      };
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  });
+}
+
+export async function forceFailPendingDeployment(
+  pool: DeploymentDeps['pool'],
+  workspaceId: string,
+  deploymentId: string,
+  reason?: string
+): Promise<DeployResult> {
+  return withPgRetry(async () => {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const wsRes = await client.query(
+        'SELECT id FROM workspaces WHERE id = $1 FOR UPDATE',
+        [workspaceId]
+      );
+      if (!wsRes.rows[0]) {
+        await client.query('ROLLBACK');
+        return { ok: false, status: 404, error: 'workspace_not_found' };
+      }
+      const depRes = await client.query(
+        `SELECT * FROM workspace_deployments
+         WHERE id = $1 AND workspace_id = $2
+         FOR UPDATE`,
+        [deploymentId, workspaceId]
+      );
+      const deployment = depRes.rows[0];
+      if (!deployment) {
+        await client.query('ROLLBACK');
+        return { ok: false, status: 404, error: 'deployment_not_found' };
+      }
+      if (deployment.status === 'created') {
+        await client.query('ROLLBACK');
+        return { ok: false, status: 409, error: 'deployment_not_pending' };
+      }
+      if (deployment.status === 'failed') {
+        await client.query('COMMIT');
+        return {
+          ok: true,
+          deployment: toSummary({ ...deployment, is_active: false }),
+        };
+      }
+      const error = reason?.trim().slice(0, 1000) || 'force_failed_by_user';
+      const updated = await client.query(
+        `UPDATE workspace_deployments
+         SET status = 'failed', error = $3
+         WHERE id = $1 AND workspace_id = $2 AND status = 'pending'
+         RETURNING *`,
+        [deploymentId, workspaceId, error]
+      );
+      await client.query('COMMIT');
+      return {
+        ok: true,
+        deployment: toSummary({ ...updated.rows[0], is_active: false }),
+      };
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
       throw err;
@@ -665,6 +754,7 @@ export async function deployWorkspace(
       const state = await deps.pool.query(
         `SELECT d.*,
                 w.active_deployment_id,
+                (d.id = w.active_deployment_id) AS is_active,
                 (SELECT COUNT(*)::int FROM deployment_sync_acks a
                  WHERE a.workspace_id = d.workspace_id
                    AND a.version = d.version
@@ -688,7 +778,8 @@ export async function deployWorkspace(
       };
     }
 
-    if (row?.activated_at) {
+    if (row?.activated_at || row?.status === 'created') {
+      const isCurrentActive = row.active_deployment_id === row.id;
       if (deps.store) {
         try {
           if (signedDeployment) {
@@ -698,15 +789,20 @@ export async function deployWorkspace(
               signedDeployment
             );
           }
-          await deps.store.setDeploymentVersion(
-            workspaceId,
-            Number(row.version)
-          );
+          if (isCurrentActive) {
+            await deps.store.setDeploymentVersion(
+              workspaceId,
+              Number(row.version)
+            );
+          }
         } catch (cacheErr) {
           console.error('post-commit deployment cache error', cacheErr);
         }
       }
-      return { ok: true, deployment: toSummary(row) };
+      return {
+        ok: true,
+        deployment: toSummary({ ...row, is_active: isCurrentActive }),
+      };
     }
 
     if (row?.status === 'pending') {
@@ -717,16 +813,7 @@ export async function deployWorkspace(
         [deploymentId, message]
       );
     }
-    await deps.pool
-      .query(
-        `UPDATE workspaces
-         SET desired_deployment_id = NULL
-         WHERE id = $1 AND desired_deployment_id = $2`,
-        [workspaceId, deploymentId]
-      )
-      .catch(() => {});
-
-    if (row?.status === 'superseded') {
+    if (row?.error === 'superseded_by_newer_deployment') {
       return {
         ok: false,
         status: 409,

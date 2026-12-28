@@ -63,7 +63,7 @@ export async function getDeploymentWithFallback(
             manifest_key_id, manifest_signature
      FROM workspace_deployments
      WHERE workspace_id = $1 AND version = $2
-       AND status IN ('active', 'superseded')`,
+       AND status = 'created'`,
     [workspaceId, version]
   );
   const row = res.rows[0];

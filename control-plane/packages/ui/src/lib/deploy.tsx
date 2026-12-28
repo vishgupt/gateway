@@ -19,6 +19,7 @@ interface DeployContextValue {
   error: string | null;
   refresh: () => Promise<void>;
   deploy: (note?: string) => Promise<void>;
+  forceFail: (id: string, reason?: string) => Promise<void>;
 }
 
 const DeployContext = createContext<DeployContextValue | null>(null);
@@ -115,6 +116,21 @@ export function DeployProvider({ children }: { children: ReactNode }) {
     [status?.draftRevision, workspaceId, refresh]
   );
 
+  const forceFail = useCallback(
+    async (id: string, reason?: string) => {
+      setError(null);
+      try {
+        await api.deployments.fail(id, reason);
+        await refresh();
+      } catch (err: any) {
+        setError(err?.message ?? 'Failed to force-fail deployment');
+        await refresh();
+        throw err;
+      }
+    },
+    [refresh]
+  );
+
   return (
     <DeployContext.Provider
       value={{
@@ -125,6 +141,7 @@ export function DeployProvider({ children }: { children: ReactNode }) {
         error,
         refresh,
         deploy,
+        forceFail,
       }}
     >
       {children}

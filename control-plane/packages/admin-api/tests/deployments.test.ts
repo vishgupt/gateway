@@ -215,7 +215,8 @@ describe('workspace deployments', () => {
     expect(deploy1.status).toBe(201);
     const d1 = await json(deploy1);
     expect(d1.version).toBe(1);
-    expect(d1.status).toBe('active');
+    expect(d1.status).toBe('created');
+    expect(d1.isActive).toBe(true);
 
     const deployment = await store.getDeployment(wsId, 1);
     expect(deployment).not.toBeNull();
@@ -401,10 +402,12 @@ describe('workspace deployments', () => {
     );
     expect(list.map((d: any) => `${d.version}:${d.status}`)).toEqual([
       '4:failed',
-      '3:active',
-      '2:superseded',
-      '1:superseded',
+      '3:created',
+      '2:created',
+      '1:created',
     ]);
+    expect(list.find((d: any) => d.version === 3)?.isActive).toBe(true);
+    expect(list.find((d: any) => d.version === 2)?.isActive).toBe(false);
   });
   it('rejects a stale activation when a newer deployment is requested', async () => {
     if (!DB_URL) return;
@@ -483,18 +486,19 @@ describe('workspace deployments', () => {
       [workspaceId]
     );
     expect(Number(active.rows[0].version)).toBe(2);
-    const activeCount = await pool.query(
+    const pendingCount = await pool.query(
       `SELECT COUNT(*)::int AS c FROM workspace_deployments
-       WHERE workspace_id = $1 AND status = 'active'`,
+       WHERE workspace_id = $1 AND status = 'pending'`,
       [workspaceId]
     );
-    expect(activeCount.rows[0].c).toBe(1);
+    expect(pendingCount.rows[0].c).toBe(0);
     const firstStatus = await pool.query(
-      `SELECT status FROM workspace_deployments
+      `SELECT status, error FROM workspace_deployments
        WHERE workspace_id = $1 AND version = 1`,
       [workspaceId]
     );
-    expect(firstStatus.rows[0].status).toBe('superseded');
+    expect(firstStatus.rows[0].status).toBe('failed');
+    expect(firstStatus.rows[0].error).toBe('superseded_by_newer_deployment');
   });
   it('replays idempotent deploy requests without creating duplicate versions', async () => {
     if (!DB_URL) return;
@@ -706,23 +710,23 @@ describe('workspace deployments', () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.deployment.version).toBe(1);
-      expect(result.deployment.status).toBe('active');
+      expect(result.deployment.status).toBe('created');
+      expect(result.deployment.isActive).toBe(true);
     }
 
     const row = await pool.query(
       `SELECT d.id, d.version, d.status, d.error, d.activated_at,
-              w.active_deployment_id, w.desired_deployment_id
+              w.active_deployment_id
        FROM workspace_deployments d
        JOIN workspaces w ON w.id = d.workspace_id
        WHERE d.workspace_id = $1`,
       [workspaceId]
     );
     expect(row.rows).toHaveLength(1);
-    expect(row.rows[0].status).toBe('active');
+    expect(row.rows[0].status).toBe('created');
     expect(row.rows[0].error).toBeNull();
     expect(row.rows[0].activated_at).not.toBeNull();
     expect(row.rows[0].active_deployment_id).toBe(row.rows[0].id);
-    expect(row.rows[0].desired_deployment_id).toBe(row.rows[0].id);
     expect(await baseStore.getDeploymentVersion(workspaceId)).toBe(1);
 
     const replay = await deployWorkspace(
@@ -732,5 +736,143 @@ describe('workspace deployments', () => {
     );
     expect(replay.ok).toBe(true);
     if (replay.ok) expect(replay.deployment.version).toBe(1);
+  });
+  it('force-fails a stuck pending deployment and unblocks future deploys', async () => {
+    if (!DB_URL) return;
+    const org = await pool.query(
+      "INSERT INTO organizations (name) VALUES ('force-fail-org') RETURNING id"
+    );
+    const ws = await pool.query(
+      "INSERT INTO workspaces (org_id, name) VALUES ($1,'force-fail-ws') RETURNING id",
+      [org.rows[0].id]
+    );
+    const workspaceId = ws.rows[0].id;
+    await createProviderRepo(pool).create(workspaceId, {
+      slug: '@openai',
+      provider_type: 'openai',
+      credentials: { api_key: 'sk-force' },
+    });
+    const cfg = await createRoutingConfigRepo(pool).create(workspaceId, {
+      slug: 'cfg',
+      config: { provider: '@openai' },
+    });
+    await createApiKeyRepo(pool).create(workspaceId, {
+      name: 'key',
+      default_routing_config_id: cfg.id,
+    });
+    const idemToken = await signAdminToken({
+      orgId: org.rows[0].id,
+      workspaceId,
+      role: 'org_admin',
+    });
+    const baseStore = createDeploymentStore(createMemoryKeyValue());
+    let releaseFirst: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let signalFirst: () => void = () => {};
+    const started = new Promise<void>((resolve) => {
+      signalFirst = resolve;
+    });
+    let connects = 0;
+    const gatedPool: any = {
+      query: (...args: any[]) => (pool as any).query(...args),
+      connect: async () => {
+        const client = await pool.connect();
+        connects += 1;
+        if (connects === 2) {
+          signalFirst();
+          await gate;
+        }
+        return client;
+      },
+    };
+    const pendingDeploy = deployWorkspace(
+      { pool: gatedPool, store: baseStore },
+      workspaceId,
+      { idempotencyKey: 'stuck-key' }
+    );
+    await started;
+    const pending = await pool.query(
+      `SELECT id FROM workspace_deployments
+       WHERE workspace_id = $1 AND status = 'pending'`,
+      [workspaceId]
+    );
+    expect(pending.rows).toHaveLength(1);
+    const pendingId = pending.rows[0].id;
+
+    const failRes = await app.request(
+      `/v1/admin/deployments/${pendingId}/fail`,
+      {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${idemToken}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({}),
+      }
+    );
+    expect(failRes.status).toBe(200);
+    const failed = ((await failRes.json()) as any).data;
+    expect(failed.status).toBe('failed');
+    expect(failed.isActive).toBe(false);
+    expect(failed.error).toBe('force_failed_by_user');
+
+    releaseFirst();
+    const firstResult = await pendingDeploy;
+    expect(firstResult.ok).toBe(false);
+    if (!firstResult.ok) {
+      expect(firstResult.status).toBe(409);
+    }
+
+    const state = await pool.query(
+      `SELECT w.active_deployment_id,
+              (SELECT COUNT(*)::int FROM workspace_deployments d
+               WHERE d.workspace_id = w.id AND d.status = 'pending') AS pending_count
+       FROM workspaces w WHERE w.id = $1`,
+      [workspaceId]
+    );
+    expect(state.rows[0].active_deployment_id).toBeNull();
+    expect(state.rows[0].pending_count).toBe(0);
+
+    const next = await deployWorkspace(
+      { pool, store: baseStore },
+      workspaceId,
+      { idempotencyKey: 'next-key' }
+    );
+    expect(next.ok).toBe(true);
+    if (next.ok) {
+      expect(next.deployment.version).toBe(2);
+      expect(next.deployment.status).toBe('created');
+      expect(next.deployment.isActive).toBe(true);
+    }
+  });
+
+  it('enforces at most one pending deployment per workspace in the database', async () => {
+    if (!DB_URL) return;
+    const org = await pool.query(
+      "INSERT INTO organizations (name) VALUES ('pending-index-org') RETURNING id"
+    );
+    const ws = await pool.query(
+      "INSERT INTO workspaces (org_id, name) VALUES ($1,'pending-index-ws') RETURNING id",
+      [org.rows[0].id]
+    );
+    const workspaceId = ws.rows[0].id;
+    await pool.query(
+      `INSERT INTO workspace_deployments
+         (workspace_id, version, status, draft_revision,
+          org_draft_revision, global_draft_revision, source_snapshot)
+       VALUES ($1, 1, 'pending', 1, 1, 1, '{}'::jsonb)`,
+      [workspaceId]
+    );
+    await expect(
+      pool.query(
+        `INSERT INTO workspace_deployments
+           (workspace_id, version, status, draft_revision,
+            org_draft_revision, global_draft_revision, source_snapshot)
+         VALUES ($1, 2, 'pending', 1, 1, 1, '{}'::jsonb)`,
+        [workspaceId]
+      )
+    ).rejects.toMatchObject({ code: '23505' });
   });
 });

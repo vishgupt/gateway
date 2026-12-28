@@ -48,10 +48,16 @@ describe('migrations', () => {
         expect.arrayContaining([
           'draft_revision',
           'active_deployment_id',
-          'desired_deployment_id',
           'gateway_settings',
         ])
       );
+      expect(wsColNames).not.toContain('desired_deployment_id');
+      const indexes = await client.query(
+        "SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'workspace_deployments'"
+      );
+      const indexNames = indexes.rows.map((r) => r.indexname);
+      expect(indexNames).toContain('workspace_deployments_one_pending_idx');
+      expect(indexNames).not.toContain('workspace_deployments_one_active_idx');
       expect(wsColNames).not.toContain('release');
       expect(wsColNames).not.toContain('enforcements');
 

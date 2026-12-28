@@ -87,7 +87,7 @@ describe('config service postgres fallback', () => {
     expect(
       await getDeploymentWithFallback(undefined, query, 'ws-pending', 1)
     ).toBeNull();
-    expect(seenSql).toContain("status IN ('active', 'superseded')");
+    expect(seenSql).toContain("status = 'created'");
   });
 
   it('discards a corrupt cached deployment and rebuilds from the DB row', async () => {

@@ -18,10 +18,11 @@ import {
 } from '../components/ui';
 
 export function DeploymentsPage() {
-  const { status, deployments, loading, deploying, error, deploy } =
+  const { status, deployments, loading, deploying, error, deploy, forceFail } =
     useDeploy();
   const [note, setNote] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
+  const [forcingId, setForcingId] = useState<string | null>(null);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -35,10 +36,21 @@ export function DeploymentsPage() {
   };
 
   const tone = (statusValue: string) => {
-    if (statusValue === 'active') return 'green' as const;
     if (statusValue === 'failed') return 'red' as const;
     if (statusValue === 'pending') return 'amber' as const;
     return 'gray' as const;
+  };
+
+  const onForceFail = async (id: string) => {
+    setLocalError(null);
+    setForcingId(id);
+    try {
+      await forceFail(id);
+    } catch (err: any) {
+      setLocalError(err?.message ?? 'Failed to force-fail deployment');
+    } finally {
+      setForcingId(null);
+    }
   };
 
   return (
@@ -105,6 +117,7 @@ export function DeploymentsPage() {
                   <Th>Draft rev</Th>
                   <Th>Created</Th>
                   <Th>Activated</Th>
+                  <Th>Actions</Th>
                 </tr>
               </TableHead>
               <tbody>
@@ -114,7 +127,10 @@ export function DeploymentsPage() {
                       v{d.version}
                     </Td>
                     <Td>
-                      <Badge tone={tone(d.status)}>{d.status}</Badge>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <Badge tone={tone(d.status)}>{d.status}</Badge>
+                        {d.isActive && <Badge tone="green">active</Badge>}
+                      </div>
                     </Td>
                     <Td className="text-xs text-slate-600">
                       {d.syncApplied ?? 0} applied
@@ -143,6 +159,20 @@ export function DeploymentsPage() {
                       {d.activatedAt
                         ? new Date(d.activatedAt).toLocaleString()
                         : '—'}
+                    </Td>
+                    <Td>
+                      {d.status === 'pending' ? (
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          disabled={forcingId === d.id}
+                          onClick={() => void onForceFail(d.id)}
+                        >
+                          {forcingId === d.id ? 'Failing…' : 'Force fail'}
+                        </Button>
+                      ) : (
+                        <span className="text-xs text-slate-400">—</span>
+                      )}
                     </Td>
                   </Tr>
                 ))}
